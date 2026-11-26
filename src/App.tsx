@@ -82,6 +82,17 @@ export const App: React.FC = () => {
   }, [profile, showAuthModal, showLeaderboard, showActSelect, showAudioSettings, showTitleCard]);
 
   useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}api/analytics/track`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        app: 'hukum2',
+        eventType: 'page_view',
+        path: '/hukum2/',
+        referrer: document.referrer || null
+      })
+    }).catch(() => {});
+
     const host = canvasHostRef.current;
     if (!host) return;
 

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { query } from '../db.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
+import { recordSiteEvent } from './analytics.js';
 
 const router = Router();
 
@@ -76,6 +77,14 @@ router.post('/save-level', authMiddleware, async (req: AuthenticatedRequest, res
     const safeProfile = updatedProfile.rows[0]
       ? (({ password_hash, ...rest }) => rest)(updatedProfile.rows[0])
       : null;
+
+    recordSiteEvent({
+      app: 'hukum2',
+      eventType: 'game_complete',
+      path: `/hukum2/#act-${levelNumber}`,
+      meta: { levelNumber, auraScore: auraScore || 0, starsEarned: starsEarned || 1 },
+      userId
+    });
 
     return res.json({
       success: true,

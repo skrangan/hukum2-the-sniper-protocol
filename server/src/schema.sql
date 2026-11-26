@@ -49,3 +49,19 @@ CREATE TABLE IF NOT EXISTS public.player_unlocks (
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_profiles_aura ON public.profiles(total_aura_score DESC);
 CREATE INDEX IF NOT EXISTS idx_progress_user ON public.level_progress(user_id);
+
+-- First-party site usage telemetry across kash.sh, Hukum 2, Stocks Analyzer, and Breaking Bats
+CREATE TABLE IF NOT EXISTS public.site_events (
+  id BIGSERIAL PRIMARY KEY,
+  app TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  path TEXT,
+  meta JSONB DEFAULT '{}'::jsonb,
+  user_id VARCHAR(64),
+  visitor_hash VARCHAR(64),
+  referrer TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_site_events_created ON public.site_events(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_site_events_app ON public.site_events(app, event_type);

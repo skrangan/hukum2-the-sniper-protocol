@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import authRoutes from './routes/auth.js';
 import playerRoutes from './routes/player.js';
 import leaderboardRoutes from './routes/leaderboard.js';
+import analyticsRoutes from './routes/analytics.js';
 
 dotenv.config();
 
@@ -41,10 +42,11 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Mount Game API Routes
+// Mount Game & Site API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/player', playerRoutes);
 app.use('/api/leaderboard', leaderboardRoutes);
+app.use('/api/analytics', analyticsRoutes);
 
 // In production, serve the built static Vite frontend
 const distPath = path.join(__dirname, '../../dist');

@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { query } from '../db.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
+import { recordSiteEvent } from './analytics.js';
 
 const router = Router();
 const googleClient = new OAuth2Client();
@@ -155,6 +156,15 @@ router.post('/register', async (req, res) => {
 
     const profileRes = await query('SELECT * FROM public.profiles WHERE id = $1', [userId]);
 
+    recordSiteEvent({
+      app: (req.body?.sourceApp as string) || 'hukum2',
+      eventType: 'auth_register',
+      path: req.headers.referer || '/api/auth/register',
+      meta: { displayName: cleanName },
+      userId,
+      referrer: (req.headers.referer as string) || null
+    });
+
     return res.json({
       token: sessionToken,
       profile: sanitizeProfile(profileRes.rows[0]),
@@ -209,6 +219,14 @@ router.post('/login', async (req, res) => {
       'SELECT * FROM public.level_progress WHERE user_id = $1 ORDER BY level_number ASC',
       [user.id]
     );
+
+    recordSiteEvent({
+      app: (req.body?.sourceApp as string) || 'hukum2',
+      eventType: 'auth_login',
+      path: req.headers.referer || '/api/auth/login',
+      userId: user.id,
+      referrer: (req.headers.referer as string) || null
+    });
 
     return res.json({
       token: sessionToken,
