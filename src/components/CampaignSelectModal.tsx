@@ -29,7 +29,7 @@ export const CampaignSelectModal: React.FC<CampaignSelectModalProps> = ({
               OPERATIVE DOSSIER // TOTAL AURA: {dossier.totalAuraScore.toLocaleString()}
             </p>
             <h3 className="text-2xl font-black text-white font-display uppercase tracking-wide">
-              Jailer 2 Memory Sequences
+              Jailer 2 Movie Acts (1–5)
             </h3>
           </div>
           <button

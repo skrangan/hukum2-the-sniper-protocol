@@ -49,8 +49,8 @@ router.post('/save-level', authMiddleware, async (req: AuthenticatedRequest, res
       JSON.stringify(cameosUsed || [])
     ]);
 
-    // Recalculate total aura score, update last played level, and unlock next level (4 sequences)
-    const nextLevel = Math.min(4, levelNumber + 1);
+    // Recalculate total aura score, update last played level, and unlock next level (5 Movie Acts)
+    const nextLevel = Math.min(5, levelNumber + 1);
 
     await query(`
       UPDATE public.profiles

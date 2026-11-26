@@ -34,11 +34,11 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
         </div>
 
         <p className="text-[10px] font-mono uppercase tracking-widest text-amber-400 mt-3">
-          SEQUENCE 0{summary.actId} // {summary.victory ? 'MEMORY SYNCHRONIZED' : 'DESYNCHRONIZED'}
+          ACT 0{summary.actId} // {summary.victory ? 'SCENE CLEARED' : 'COVER COMPROMISED'}
         </p>
 
         <h2 className="text-2xl font-black text-white uppercase tracking-wider mt-1 font-display">
-          {summary.victory ? 'SEQUENCE COMPLETE' : 'COVER COMPROMISED'}
+          {summary.victory ? 'TIGER KA HUKUM' : 'COVER COMPROMISED'}
         </h2>
 
         {!summary.victory && summary.reason && (
@@ -99,18 +99,25 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
           </div>
         </div>
 
-        {/* Kantha Kalpak "Good Morning" Jailer 3 Cliffhanger Card on Final Sequence Victory */}
+        {/* Kantha Kalpak "Good Morning" Jailer 3 Cliffhanger Card on Final Act Victory */}
         {summary.victory && seq?.beats.epilogue && (
-          <div className="mb-5 p-3.5 rounded-2xl bg-rose-950/45 border border-rose-500/40 text-left">
-            <p className="text-[10px] font-mono font-bold uppercase tracking-widest text-rose-300">
-              {seq.beats.epilogue.roleTitle}
-            </p>
-            <p className="text-xs font-bold text-white italic mt-1">
-              {seq.beats.epilogue.tanglish}
-            </p>
-            <p className="text-[11px] text-rose-200/90 mt-1">
-              {seq.beats.epilogue.english}
-            </p>
+          <div className="mb-5 p-3.5 rounded-2xl bg-rose-950/45 border border-rose-500/40 text-left flex items-center gap-3">
+            <img
+              src={assetUrl(PORTRAIT_FILES[seq.beats.epilogue.portraitKey] || PORTRAIT_FILES.kantha)}
+              alt={seq.beats.epilogue.speaker}
+              className="w-12 h-12 rounded-xl object-cover object-top border border-rose-400/60 shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-mono font-bold uppercase tracking-widest text-rose-300">
+                {seq.beats.epilogue.roleTitle}
+              </p>
+              <p className="text-xs font-bold text-white italic mt-1">
+                {seq.beats.epilogue.tanglish}
+              </p>
+              <p className="text-[11px] text-rose-200/90 mt-1">
+                {seq.beats.epilogue.english}
+              </p>
+            </div>
           </div>
         )}
 
@@ -130,7 +137,7 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
               onClick={onNextAct}
               className="flex-1 inline-flex items-center justify-center gap-1.5 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm transition"
             >
-              <span>Next Sequence</span>
+              <span>Next Act</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
@@ -139,7 +146,7 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
               onClick={onOpenActs}
               className="flex-1 inline-flex items-center justify-center gap-1.5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm transition"
             >
-              <span>All Sequences</span>
+              <span>All 5 Acts</span>
             </button>
           )}
         </div>

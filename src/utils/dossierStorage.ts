@@ -32,8 +32,8 @@ export function loadDossier(): OperativeDossier {
     const parsed = JSON.parse(raw);
     return {
       codename: typeof parsed.codename === 'string' && parsed.codename.trim() ? parsed.codename : 'TIGER',
-      highestUnlockedAct: Math.max(1, Math.min(4, Number(parsed.highestUnlockedAct) || 1)),
-      lastPlayedAct: Math.max(1, Math.min(4, Number(parsed.lastPlayedAct) || 1)),
+      highestUnlockedAct: Math.max(1, Math.min(5, Number(parsed.highestUnlockedAct) || 1)),
+      lastPlayedAct: Math.max(1, Math.min(5, Number(parsed.lastPlayedAct) || 1)),
       totalAuraScore: Number(parsed.totalAuraScore) || 0,
       acts: parsed.acts && typeof parsed.acts === 'object' ? parsed.acts : {}
     };
@@ -70,8 +70,8 @@ export function recordActCompletion(
   };
 
   dossier.acts[actId] = nextRecord;
-  dossier.highestUnlockedAct = Math.max(dossier.highestUnlockedAct, Math.min(4, actId + 1));
-  dossier.lastPlayedAct = Math.min(4, actId + 1);
+  dossier.highestUnlockedAct = Math.max(dossier.highestUnlockedAct, Math.min(5, actId + 1));
+  dossier.lastPlayedAct = Math.min(5, actId + 1);
   dossier.totalAuraScore = Object.values(dossier.acts).reduce((acc, r) => acc + r.bestScore, 0);
 
   saveDossier(dossier);
@@ -80,7 +80,7 @@ export function recordActCompletion(
 
 export function setLastPlayedAct(actId: number): OperativeDossier {
   const dossier = loadDossier();
-  dossier.lastPlayedAct = Math.max(1, Math.min(4, actId));
+  dossier.lastPlayedAct = Math.max(1, Math.min(5, actId));
   saveDossier(dossier);
   return dossier;
 }
@@ -102,7 +102,7 @@ export function hydrateDossierFromServer(
 ): OperativeDossier {
   const acts: Record<number, ActRecord> = {};
   for (const row of progress) {
-    const actId = Math.max(1, Math.min(4, Number(row.level_number) || 1));
+    const actId = Math.max(1, Math.min(5, Number(row.level_number) || 1));
     acts[actId] = {
       actId,
       completed: row.status === 'completed' || Number(row.best_aura_score) > 0,
@@ -116,8 +116,8 @@ export function hydrateDossierFromServer(
   const computedTotal = Object.values(acts).reduce((acc, r) => acc + r.bestScore, 0);
   const next: OperativeDossier = {
     codename: (profile.display_name || 'TIGER').trim() || 'TIGER',
-    highestUnlockedAct: Math.max(1, Math.min(4, Number(profile.highest_level_unlocked) || 1)),
-    lastPlayedAct: Math.max(1, Math.min(4, Number(profile.last_played_level) || 1)),
+    highestUnlockedAct: Math.max(1, Math.min(5, Number(profile.highest_level_unlocked) || 1)),
+    lastPlayedAct: Math.max(1, Math.min(5, Number(profile.last_played_level) || 1)),
     totalAuraScore: Math.max(Number(profile.total_aura_score) || 0, computedTotal),
     acts
   };

@@ -6,6 +6,9 @@ interface MobileTouchControlsProps {
   onMoveVector: (dx: number, dz: number) => void;
   onTriggerTrap: () => void;
   onDistract: () => void;
+  onParkour?: () => void;
+  onCrouch?: () => void;
+  onParry?: () => void;
   forceShow?: boolean;
 }
 
@@ -13,6 +16,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   onMoveVector,
   onTriggerTrap,
   onDistract,
+  onParkour,
+  onCrouch,
+  onParry,
   forceShow = false
 }) => {
   const [isTouchOrMobile, setIsTouchOrMobile] = useState<boolean>(false);
@@ -219,8 +225,8 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
             </div>
           </div>
 
-          {/* Quick Thumb Buttons for Distract & Trap on Mobile */}
-          <div className="flex flex-col space-y-1.5">
+          {/* Quick Thumb Buttons for Rajini Mass Actions on Mobile */}
+          <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -228,21 +234,46 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
                 onDistract();
               }}
               data-testid="mobile-distract-btn"
-              className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-stone-950/92 border border-cyan-500/45 text-cyan-300 active:scale-95 shadow-lg text-xs font-black uppercase"
+              className="flex items-center justify-center space-x-1 px-2.5 py-2 rounded-xl bg-stone-950/92 border border-amber-500/45 text-amber-300 active:scale-95 shadow-lg text-[11px] font-black uppercase"
             >
-              <Bell className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Bell [Q]</span>
+              <Bell className="w-3.5 h-3.5 text-amber-400" />
+              <span>Cigar [Q]</span>
             </button>
             <button
               type="button"
-              onClick={() => {
-                onTriggerTrap();
-              }}
+              onClick={() => onTriggerTrap()}
               data-testid="mobile-trap-btn"
-              className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-stone-950/92 border border-amber-500/45 text-amber-300 active:scale-95 shadow-lg text-xs font-black uppercase"
+              className="flex items-center justify-center px-2.5 py-2 rounded-xl bg-stone-950/92 border border-red-500/45 text-red-300 active:scale-95 shadow-lg text-[11px] font-black uppercase"
             >
-              <span>Trap [E]</span>
+              <span>Action [E]</span>
             </button>
+            {onParkour && (
+              <button
+                type="button"
+                onClick={onParkour}
+                className="flex items-center justify-center px-2.5 py-1.5 rounded-xl bg-stone-950/92 border border-cyan-500/45 text-cyan-300 active:scale-95 shadow-lg text-[10px] font-black uppercase"
+              >
+                Vault [Space]
+              </button>
+            )}
+            {onParry && (
+              <button
+                type="button"
+                onClick={onParry}
+                className="flex items-center justify-center px-2.5 py-1.5 rounded-xl bg-stone-950/92 border border-emerald-500/45 text-emerald-300 active:scale-95 shadow-lg text-[10px] font-black uppercase"
+              >
+                Parry [F]
+              </button>
+            )}
+            {onCrouch && (
+              <button
+                type="button"
+                onClick={onCrouch}
+                className="col-span-2 flex items-center justify-center px-2.5 py-1.5 rounded-xl bg-stone-950/92 border border-white/20 text-stone-200 active:scale-95 shadow-lg text-[10px] font-black uppercase"
+              >
+                Crouch Stealth [C]
+              </button>
+            )}
           </div>
         </div>
       )}

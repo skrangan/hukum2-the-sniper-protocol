@@ -59,7 +59,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     profile && profile.id && (profile.id.startsWith('g_') || (!profile.id.startsWith('u_') && profile.email && !profile.email.includes('@hukum2.local')))
   );
 
-  const restoredChapter = Math.max(1, Math.min(4, profile?.last_played_level || profile?.highest_level_unlocked || 1));
+  const restoredChapter = Math.max(1, Math.min(5, profile?.last_played_level || profile?.highest_level_unlocked || 1));
 
   const handleAuthSuccess = (data: { profile: UserProfile; progress?: LevelProgress[] }, msg: string) => {
     soundManager.playEquipGear();
@@ -85,7 +85,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
       }
 
       const data = await ApiClient.googleLogin(credentialResponse.credential);
-      handleAuthSuccess(data, `Welcome back, ${data.profile.display_name}! Resuming Sequence ${Math.max(1, Math.min(4, data.profile.last_played_level || data.profile.highest_level_unlocked || 1))}.`);
+      handleAuthSuccess(data, `Welcome back, ${data.profile.display_name}! Resuming Act ${Math.max(1, Math.min(5, data.profile.last_played_level || data.profile.highest_level_unlocked || 1))}.`);
     } catch (err: any) {
       console.error('Google Sign-In Error:', err);
       setError(err.message || 'Google Sign-In failed. Please try again.');
@@ -104,7 +104,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
       setLoading(true);
       setError(null);
       const data = await ApiClient.login(email, password);
-      handleAuthSuccess(data, `Dossier verified! Resuming Sequence ${Math.max(1, Math.min(4, data.profile.last_played_level || data.profile.highest_level_unlocked || 1))}.`);
+      handleAuthSuccess(data, `Dossier verified! Resuming Act ${Math.max(1, Math.min(5, data.profile.last_played_level || data.profile.highest_level_unlocked || 1))}.`);
     } catch (err: any) {
       console.error('Email Login Error:', err);
       setError(err.message || 'Authentication failed. Please verify credentials.');
@@ -249,7 +249,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
                   <span>LAST PLAYED</span>
                 </span>
                 <div className="text-base font-black text-white font-mono">
-                  Sequence {restoredChapter} / 4
+                  Act {restoredChapter} / 5
                 </div>
               </div>
             </div>
@@ -275,7 +275,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
                 className="flex-1 py-3 bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 active:scale-95 text-stone-950 font-black rounded-xl shadow-lg transition-all flex items-center justify-center space-x-1.5"
               >
                 <Play className="w-4 h-4 fill-current" />
-                <span>Resume Sequence {restoredChapter}</span>
+                <span>Resume Act {restoredChapter}</span>
               </button>
 
               <button

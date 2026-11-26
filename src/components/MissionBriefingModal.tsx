@@ -89,23 +89,23 @@ export const MissionBriefingModal: React.FC<MissionBriefingModalProps> = ({
               <span className="text-amber-300 font-bold">E / F</span> Takedown / Parry
             </div>
             <div className="px-2.5 py-2 rounded-xl bg-white/5 border border-white/10 text-stone-300">
-              <span className="text-amber-300 font-bold">L-Click</span> Strike / Shoot
+              <span className="text-amber-300 font-bold">L-Click</span> Aruval / Shoot
             </div>
             <div className="px-2.5 py-2 rounded-xl bg-white/5 border border-white/10 text-stone-300">
               <span className="text-amber-300 font-bold">R-Click / Shift</span> Aim Scope
             </div>
             <div className="px-2.5 py-2 rounded-xl bg-white/5 border border-white/10 text-stone-300">
-              <span className="text-amber-300 font-bold">Q / R</span> Whistle / Hukum
+              <span className="text-amber-300 font-bold">Q / R</span> Cigar / Specs Flip
             </div>
             <div className="px-2.5 py-2 rounded-xl bg-white/5 border border-white/10 text-stone-300">
-              <span className="text-amber-300 font-bold">3</span> {sequence.allyName || 'Ally (Seq 3+)'}
+              <span className="text-amber-300 font-bold">3</span> {sequence.allyName || 'Cameo (Act 4–5)'}
             </div>
           </div>
 
           {sequence.stealthViji && (
             <div className="flex items-center gap-2 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 px-3 py-2 rounded-xl">
               <ShieldAlert className="w-4 h-4 shrink-0" />
-              <span>Keep family cover intact: avoid gunfire in front of Viji’s cone — use rooftop Air Assassinations [E]!</span>
+              <span>Keep family cover intact: avoid gunfire in front of Viji’s cone — kick the Pollachi Coconut [E] or climb awnings!</span>
             </div>
           )}
 
@@ -115,7 +115,7 @@ export const MissionBriefingModal: React.FC<MissionBriefingModalProps> = ({
               onClick={onSelectSequence}
               className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-bold text-stone-200 transition"
             >
-              Memory Sequences (1–4)
+              Jailer 2 Movie Acts (1–5)
             </button>
 
             <button
@@ -124,7 +124,7 @@ export const MissionBriefingModal: React.FC<MissionBriefingModalProps> = ({
               className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-7 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg shadow-amber-500/25 transition"
             >
               <Play className="w-4 h-4 fill-slate-950" />
-              <span>Enter Sequence</span>
+              <span>Start Act</span>
             </button>
           </div>
         </div>

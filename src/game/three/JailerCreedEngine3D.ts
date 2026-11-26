@@ -1,29 +1,58 @@
 import * as THREE from 'three';
-import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { JAILER_SEQUENCES, SequenceConfig, DialogueBeat } from '../../data/campaignData';
-import { assetUrl } from '../../utils/assets';
+import { JAILER_SEQUENCES, SequenceConfig, DialogueBeat, PortraitKey } from '../../data/campaignData';
 import { soundManager } from '../audio/SoundManager';
 import {
-  createAsphaltTexture,
-  createCobblestoneTexture,
-  createStuccoTexture,
-  createWoodPlankTexture
-} from './ProceduralTextures';
+  HumanRig,
+  CharacterAnimMode,
+  createTigerCharacter,
+  createVijiCharacter,
+  createAllyCharacter,
+  createEnemyCharacter,
+  animateHumanoid
+} from './JailerCharacters3D';
+import {
+  BuiltWorldData,
+  ExplosiveBarrel,
+  buildActWorld
+} from './JailerWorlds3D';
 
-export type StealthState = 'HIDDEN' | 'UNSEEN' | 'SUSPICIOUS' | 'COMBAT';
+export type EnginePhase =
+  | 'BRIEFING'
+  | 'INTRO_WALK'
+  | 'PLAYING'
+  | 'HUKUM_OVERDRIVE'
+  | 'CAMEO_CUTSCENE'
+  | 'VICTORY'
+  | 'BUSTED';
+
+export interface RadarSnapshot {
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  viji?: { x: number; z: number; angle: number };
+  enemies: { x: number; z: number; isBoss: boolean; isSniper: boolean; alerted: boolean }[];
+  objectives: { x: number; z: number }[];
+  barrels: { x: number; z: number }[];
+}
+
+export interface CinemaBanner {
+  supertitle: string;
+  headline: string;
+  quote: string;
+  portraitKey?: PortraitKey;
+}
 
 export interface CreedEngineState {
   seqId: number;
-  phase: 'BRIEFING' | 'PLAYING' | 'HUKUM_OVERDRIVE' | 'VICTORY' | 'FAILED';
+  phase: EnginePhase;
   score: number;
   composure: number;
   hukumCharge: number;
   vijiSuspicion: number;
-  stealthState: StealthState;
+  stealthState: 'UNSEEN' | 'HIDDEN' | 'SUSPICIOUS' | 'COMBAT';
   crouching: boolean;
   onRooftop: boolean;
   tigerInstinct: boolean;
@@ -33,14 +62,10 @@ export interface CreedEngineState {
   totalEnemies: number;
   sabotageDone: number;
   sabotageTotal: number;
-  bossHp: number;
   bossName?: string;
-  contextAction: {
-    key: 'E' | 'F' | 'SPACE';
-    label: string;
-    tone: 'gold' | 'crimson' | 'cyan' | 'emerald';
-  } | null;
-  targetLockKind: 'none' | 'head' | 'body' | 'boss';
+  bossHp: number;
+  contextAction: { key: string; label: string; tone: 'gold' | 'crimson' | 'cyan' } | null;
+  targetLockKind: 'none' | 'body' | 'head' | 'boss';
   headshots: number;
   assassinations: number;
   parries: number;
@@ -49,11 +74,16 @@ export interface CreedEngineState {
   allyCooldownSec: number;
   allyReady: boolean;
   sniperThreatActive: boolean;
+  letterboxActive: boolean;
+  cinemaBanner: CinemaBanner | null;
+  radar: RadarSnapshot;
 }
 
 export interface MissionSummary {
   actId: number;
+  title: string;
   victory: boolean;
+  reason?: string;
   score: number;
   stars: number;
   clearTimeMs: number;
@@ -61,72 +91,33 @@ export interface MissionSummary {
   assassinations: number;
   parries: number;
   accuracy: number;
-  reason?: string;
-}
-
-interface CharacterRig {
-  root: THREE.Group;
-  model: THREE.Object3D;
-  mixer: THREE.AnimationMixer | null;
-  actions: {
-    idle?: THREE.AnimationAction;
-    walk?: THREE.AnimationAction;
-    run?: THREE.AnimationAction;
-  };
-  currentAnim: 'idle' | 'walk' | 'run';
-  meshes: THREE.Mesh[];
 }
 
 interface EnemyAgent {
-  id: number;
-  rig: CharacterRig;
+  id: string;
+  rig: HumanRig;
   headHitbox: THREE.Mesh;
   bodyHitbox: THREE.Mesh;
-  isSniper: boolean;
-  isBoss: boolean;
   hp: number;
   maxHp: number;
   alive: boolean;
+  isBoss: boolean;
+  isSniper: boolean;
   alerted: boolean;
-  awareness: number; // 0..100
-  speed: number;
+  awareness: number;
   patrolWaypoints: THREE.Vector3[];
   wpIdx: number;
+  speed: number;
   lurePos: THREE.Vector3 | null;
   lureTimer: number;
   attackCooldown: number;
-  windupTimer: number; // > 0 means Counter-Parry [F] window!
+  windupTimer: number;
   windupRing?: THREE.Mesh;
+  visionCone?: THREE.Mesh;
   sniperLock: number;
   laserLine?: THREE.Line;
   ragdollVel: THREE.Vector3;
   ragdollRot: THREE.Vector3;
-}
-
-interface PlatformBox {
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-  topY: number;
-  solidHeight: number;
-  climbable: boolean;
-  mesh: THREE.Mesh;
-}
-
-interface FoliagePatch {
-  pos: THREE.Vector3;
-  radius: number;
-  meshes: THREE.Mesh[];
-}
-
-interface SabotageNode {
-  id: string;
-  label: string;
-  pos: THREE.Vector3;
-  done: boolean;
-  group: THREE.Group;
-  beacon: THREE.Mesh;
 }
 
 interface ProjectileBolt {
@@ -134,6 +125,14 @@ interface ProjectileBolt {
   vel: THREE.Vector3;
   damage: number;
   life: number;
+}
+
+interface ThrownCigar {
+  mesh: THREE.Mesh;
+  start: THREE.Vector3;
+  end: THREE.Vector3;
+  elapsed: number;
+  duration: number;
 }
 
 interface SparkParticle {
@@ -154,69 +153,123 @@ export class JailerCreedEngine3D {
   private inputBlocked = false;
 
   private arenaGroup: THREE.Group = new THREE.Group();
-  private tigerRig!: CharacterRig;
+  private tigerRig!: HumanRig;
   private tigerVelY = 0;
   private tigerOnGround = true;
+  private vaultArc: { start: THREE.Vector3; end: THREE.Vector3; elapsed: number; duration: number } | null = null;
   private leapTarget: THREE.Vector3 | null = null;
-  private cameraYaw = 0; // 0 means camera sits +Z looking toward -Z
+
+  private cameraYaw = 0;
   private cameraPitch = 0.24;
   private cameraShake = 0;
   private isDraggingOrbit = false;
   private lastDragPos = { x: 0, y: 0 };
-
-  private baseSoldierGltf: GLTF | null = null;
-  private modelLoadPromise: Promise<void>;
 
   private ambientLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
   private instinctLight!: THREE.PointLight;
   private rainPoints: THREE.Points | null = null;
 
+  private worldData: BuiltWorldData = {
+    platforms: [],
+    foliage: [],
+    sabotageNodes: [],
+    barrels: []
+  };
+
   private vijiGroup: THREE.Group | null = null;
   private vijiCone: THREE.Mesh | null = null;
   private vijiAngle = Math.PI * 0.5;
   private vijiTimer = 0;
 
-  private escapeJetGroup: THREE.Group | null = null;
+  private npcProps: HumanRig[] = [];
+  private activeCameoAlly: HumanRig | null = null;
+  private activeCameoTimer = 0;
 
-  private platforms: PlatformBox[] = [];
-  private foliage: FoliagePatch[] = [];
-  private sabotageNodes: SabotageNode[] = [];
   private enemies: EnemyAgent[] = [];
   private projectiles: ProjectileBolt[] = [];
+  private thrownCigars: ThrownCigar[] = [];
   private particles: SparkParticle[] = [];
   private rings: { mesh: THREE.Mesh; life: number; maxScale: number }[] = [];
   private activeTimeouts: number[] = [];
 
-  private keys = { w: false, s: false, a: false, d: false };
-  private touchVector = { x: 0, z: 0 };
-  private footstepTimer = 0;
-  private meleeCooldown = 0;
-  private regenTimer = 0;
-  private hukumTimer = 0;
-  private hitStopTimer = 0;
-  private startTimeMs = 0;
-  private lastNotifyTime = 0;
-  private nextEnemyId = 1;
-  private twistShown = false;
-  private isDisposed = false;
+  // CinemaScope & Cutscene Timers
+  private cutsceneTimer = 0;
+  private specsFlipTimer = 0;
+  private comboStep = 0;
+  private lastSwingTime = 0;
+  private tigerActionTimer = 0;
+  private tigerActionMode: CharacterAnimMode = 'idle';
+  private rickshawChain: { active: boolean; elapsed: number; fireworksDone: boolean } = {
+    active: false,
+    elapsed: 0,
+    fireworksDone: false
+  };
 
   private currentSeq: SequenceConfig = JAILER_SEQUENCES[0];
-  public state: CreedEngineState;
+  private startTimeMs = 0;
+  private meleeCooldown = 0;
+  private footstepTimer = 0;
+  private hukumTimer = 0;
+  private hitStopTimer = 0;
+  private regenTimer = 0;
+  private twistShown = false;
+  private isDisposed = false;
+  private lastNotifyTime = 0;
+
+  private keys = { w: false, a: false, s: false, d: false };
+  private touchVector = { x: 0, z: 0 };
 
   public onStateUpdate?: (state: CreedEngineState) => void;
   public onDialogueBeat?: (beat: DialogueBeat, durationMs?: number) => void;
   public onFloatingEvent?: (text: string, tone?: 'gold' | 'crimson' | 'emerald' | 'cyan') => void;
   public onMissionEnd?: (summary: MissionSummary) => void;
 
+  public state: CreedEngineState = {
+    seqId: 1,
+    phase: 'BRIEFING',
+    score: 0,
+    composure: 100,
+    hukumCharge: 40,
+    vijiSuspicion: 0,
+    stealthState: 'UNSEEN',
+    crouching: false,
+    onRooftop: false,
+    tigerInstinct: false,
+    aiming: false,
+    pointerLocked: false,
+    aliveEnemies: 6,
+    totalEnemies: 6,
+    sabotageDone: 0,
+    sabotageTotal: 1,
+    bossHp: 0,
+    contextAction: null,
+    targetLockKind: 'none',
+    headshots: 0,
+    assassinations: 0,
+    parries: 0,
+    shotsFired: 0,
+    shotsHit: 0,
+    allyCooldownSec: 0,
+    allyReady: false,
+    sniperThreatActive: false,
+    letterboxActive: false,
+    cinemaBanner: null,
+    radar: { playerX: 0, playerZ: 14, playerYaw: 0, enemies: [], objectives: [], barrels: [] }
+  };
+
   constructor(container: HTMLElement) {
     this.container = container;
     this.clock = new THREE.Clock();
+
     this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0b1020);
+    this.scene.fog = new THREE.FogExp2(0x0b1020, 0.015);
 
     const w = Math.max(container.clientWidth, 320);
     const h = Math.max(container.clientHeight, 240);
-    this.camera = new THREE.PerspectiveCamera(52, w / h, 0.1, 250);
+
+    this.camera = new THREE.PerspectiveCamera(58, w / h, 0.1, 140);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(w, h);
@@ -224,58 +277,96 @@ export class JailerCreedEngine3D {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.24;
     container.appendChild(this.renderer.domElement);
 
-    // Post-Processing: RenderPass + subtle UnrealBloomPass
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.35, 0.45, 0.86);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.48, 0.86);
     this.composer.addPass(this.bloomPass);
 
-    this.state = this.createInitialState(1);
-
-    this.initLights();
+    this.setupLights();
     this.scene.add(this.arenaGroup);
-    this.tigerRig = this.createPlaceholderRig(0xf5f5dc, 0x1e293b);
+
+    this.tigerRig = createTigerCharacter('shack_white');
+    this.tigerRig.root.position.set(0, 0, 14);
     this.scene.add(this.tigerRig.root);
 
-    this.modelLoadPromise = this.preloadSoldierModel();
     this.bindEvents();
     this.loadSequence(1, false);
     this.startLoop();
   }
 
-  private async preloadSoldierModel() {
-    const loader = new GLTFLoader();
-    try {
-      this.baseSoldierGltf = await loader.loadAsync(assetUrl('assets/models/Soldier.glb'));
-    } catch (err) {
-      console.warn('Could not load Soldier.glb, using fallback rigs:', err);
-    }
+  private setupLights() {
+    this.ambientLight = new THREE.HemisphereLight(0xfde68a, 0x1e293b, 0.82);
+    this.scene.add(this.ambientLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xffedd5, 1.9);
+    this.sunLight.position.set(16, 26, 14);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.width = 2048;
+    this.sunLight.shadow.mapSize.height = 2048;
+    this.sunLight.shadow.camera.near = 2;
+    this.sunLight.shadow.camera.far = 75;
+    const d = 28;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.scene.add(this.sunLight);
+
+    this.instinctLight = new THREE.PointLight(0x38bdf8, 0, 26);
+    this.instinctLight.position.set(0, 4, 0);
+    this.scene.add(this.instinctLight);
   }
 
-  private createInitialState(seqId: number): CreedEngineState {
+  public loadSequence(seqId: number, autoStart = true) {
+    this.clearSequenceEntities();
+
     const seq = JAILER_SEQUENCES.find((s) => s.id === seqId) || JAILER_SEQUENCES[0];
-    return {
-      seqId,
-      phase: 'BRIEFING',
+    this.currentSeq = seq;
+    this.twistShown = false;
+    this.tigerVelY = 0;
+    this.tigerOnGround = true;
+    this.vaultArc = null;
+    this.leapTarget = null;
+    this.cameraYaw = 0;
+    this.cameraPitch = 0.23;
+    this.hukumTimer = 0;
+    this.specsFlipTimer = 0;
+    this.tigerActionTimer = 0;
+    this.rickshawChain = { active: false, elapsed: 0, fireworksDone: false };
+
+    // Swap Tiger outfit cleanly based on Movie Act!
+    this.scene.remove(this.tigerRig.root);
+    this.tigerRig = createTigerCharacter(seq.outfit);
+    this.tigerRig.root.position.set(0, 0, 14.5);
+    this.tigerRig.root.rotation.set(0, Math.PI, 0);
+    this.scene.add(this.tigerRig.root);
+
+    this.applyAtmosphere(seq.atmosphere);
+    this.worldData = buildActWorld(seq.id, this.arenaGroup);
+    this.populateActCastAndEnemies(seq.id);
+
+    this.state = {
+      ...this.state,
+      seqId: seq.id,
+      phase: autoStart ? 'INTRO_WALK' : 'BRIEFING',
       score: 0,
       composure: 100,
-      hukumCharge: 35,
+      hukumCharge: 40,
       vijiSuspicion: 0,
       stealthState: 'UNSEEN',
       crouching: false,
       onRooftop: false,
       tigerInstinct: false,
       aiming: false,
-      pointerLocked: false,
-      aliveEnemies: seq.enemyCount,
-      totalEnemies: seq.enemyCount,
+      aliveEnemies: this.enemies.length,
+      totalEnemies: this.enemies.length,
       sabotageDone: 0,
-      sabotageTotal: seq.id === 4 ? 2 : seq.id === 3 ? 2 : 1,
-      bossHp: seq.bossName ? 100 : 0,
+      sabotageTotal: this.worldData.sabotageNodes.length,
       bossName: seq.bossName,
+      bossHp: seq.bossName ? 100 : 0,
       contextAction: null,
       targetLockKind: 'none',
       headshots: 0,
@@ -285,181 +376,13 @@ export class JailerCreedEngine3D {
       shotsHit: 0,
       allyCooldownSec: 0,
       allyReady: Boolean(seq.allyName),
-      sniperThreatActive: false
+      sniperThreatActive: false,
+      letterboxActive: autoStart,
+      cinemaBanner: autoStart ? { ...seq.cinemaBanner, portraitKey: 'tiger' } : null
     };
-  }
-
-  private initLights() {
-    this.ambientLight = new THREE.HemisphereLight(0xffe8c8, 0x1e293b, 0.95);
-    this.scene.add(this.ambientLight);
-
-    this.sunLight = new THREE.DirectionalLight(0xffd29d, 2.2);
-    this.sunLight.position.set(22, 32, 18);
-    this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
-    const d = 34;
-    this.sunLight.shadow.camera.left = -d;
-    this.sunLight.shadow.camera.right = d;
-    this.sunLight.shadow.camera.top = d;
-    this.sunLight.shadow.camera.bottom = -d;
-    this.scene.add(this.sunLight);
-
-    this.instinctLight = new THREE.PointLight(0x38bdf8, 0, 18);
-    this.instinctLight.position.set(0, 3, 0);
-    this.scene.add(this.instinctLight);
-  }
-
-  private createPlaceholderRig(shirtHex: number, pantsHex: number, scale: number = 1): CharacterRig {
-    const root = new THREE.Group();
-    root.scale.setScalar(scale);
-
-    const model = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(0.62, 0.85, 0.34),
-      new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.6 })
-    );
-    body.position.y = 1.15;
-    body.castShadow = true;
-
-    const legs = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.2, 0.72, 8),
-      new THREE.MeshStandardMaterial({ color: pantsHex, roughness: 0.75 })
-    );
-    legs.position.y = 0.36;
-    legs.castShadow = true;
-
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.22, 12, 12),
-      new THREE.MeshStandardMaterial({ color: 0xc68652, roughness: 0.6 })
-    );
-    head.position.y = 1.78;
-    head.castShadow = true;
-
-    model.add(legs, body, head);
-    root.add(model);
-    return { root, model, mixer: null, actions: {}, currentAnim: 'idle', meshes: [body, legs, head] };
-  }
-
-  private createSkeletalRig(
-    tintHex: number,
-    emissiveHex: number = 0x000000,
-    scale: number = 1.0,
-    withAviators: boolean = false
-  ): CharacterRig {
-    if (!this.baseSoldierGltf) {
-      return this.createPlaceholderRig(tintHex, 0x111827, scale);
-    }
-
-    const root = new THREE.Group();
-    root.scale.setScalar(scale);
-
-    const cloned = SkeletonUtils.clone(this.baseSoldierGltf.scene);
-    // Soldier.glb faces -Z by default; rotate PI so local +Z is forward!
-    cloned.rotation.y = Math.PI;
-
-    const meshes: THREE.Mesh[] = [];
-    cloned.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        if (mesh.material) {
-          const clonedMat = (mesh.material as THREE.MeshStandardMaterial).clone();
-          clonedMat.color.lerp(new THREE.Color(tintHex), 0.42);
-          clonedMat.emissive = new THREE.Color(emissiveHex);
-          clonedMat.emissiveIntensity = emissiveHex ? 0.15 : 0;
-          mesh.material = clonedMat;
-        }
-        meshes.push(mesh);
-      }
-    });
-
-    if (withAviators) {
-      const specs = new THREE.Group();
-      const lensMat = new THREE.MeshStandardMaterial({
-        color: 0x09090b,
-        metalness: 0.9,
-        roughness: 0.1,
-        emissive: 0x000000
-      });
-      const goldMat = new THREE.MeshStandardMaterial({
-        color: 0xfacc15,
-        metalness: 0.95,
-        roughness: 0.15,
-        emissive: 0xfacc15,
-        emissiveIntensity: 0.35
-      });
-      const l1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.03), lensMat);
-      l1.position.set(-0.06, 1.63, 0.18);
-      const l2 = l1.clone();
-      l2.position.x = 0.06;
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.018, 0.025), goldMat);
-      bar.position.set(0, 1.65, 0.19);
-      specs.add(l1, l2, bar);
-      root.add(specs);
-    }
-
-    const mixer = new THREE.AnimationMixer(cloned);
-    const clips = this.baseSoldierGltf.animations;
-    const idleClip = THREE.AnimationClip.findByName(clips, 'Idle') || clips[0];
-    const walkClip = THREE.AnimationClip.findByName(clips, 'Walk') || clips[3] || clips[0];
-    const runClip = THREE.AnimationClip.findByName(clips, 'Run') || clips[1] || walkClip;
-
-    const actions: CharacterRig['actions'] = {};
-    if (idleClip) {
-      actions.idle = mixer.clipAction(idleClip);
-      actions.idle.play();
-    }
-    if (walkClip) actions.walk = mixer.clipAction(walkClip);
-    if (runClip) actions.run = mixer.clipAction(runClip);
-
-    root.add(cloned);
-    return { root, model: cloned, mixer, actions, currentAnim: 'idle', meshes };
-  }
-
-  private setRigAnimation(rig: CharacterRig, next: 'idle' | 'walk' | 'run') {
-    if (!rig.mixer || rig.currentAnim === next) return;
-    const prevAct = rig.actions[rig.currentAnim];
-    const nextAct = rig.actions[next];
-    if (!nextAct) return;
-
-    nextAct.reset().fadeIn(0.18).play();
-    if (prevAct && prevAct !== nextAct) {
-      prevAct.fadeOut(0.18);
-    }
-    rig.currentAnim = next;
-  }
-
-  public async loadSequence(seqId: number, autoStart: boolean = false) {
-    await this.modelLoadPromise;
-    if (this.isDisposed) return;
-
-    this.clearSequenceEntities();
-    this.currentSeq = JAILER_SEQUENCES.find((s) => s.id === seqId) || JAILER_SEQUENCES[0];
-    this.state = this.createInitialState(this.currentSeq.id);
-    this.state.phase = autoStart ? 'PLAYING' : 'BRIEFING';
-    this.twistShown = false;
-    this.startTimeMs = Date.now();
-    this.cameraYaw = 0;
-    this.cameraPitch = 0.26;
-    this.tigerVelY = 0;
-    this.tigerOnGround = true;
-    this.leapTarget = null;
-
-    // Rebuild Tiger Rig cleanly with GLTF model + Gold Aviators
-    this.scene.remove(this.tigerRig.root);
-    this.tigerRig = this.createSkeletalRig(0xfef3c7, 0x000000, 1.05, true);
-    this.tigerRig.root.position.set(0, 0, 14);
-    this.tigerRig.root.rotation.set(0, Math.PI, 0);
-    this.scene.add(this.tigerRig.root);
-
-    this.applyAtmosphere(this.currentSeq.atmosphere);
-    this.buildSequenceWorld(this.currentSeq.id);
 
     if (autoStart) {
-      soundManager.setTheme(this.currentSeq.id === 3 ? 'carnival' : 'stealth');
-      soundManager.startCinematicBgm();
-      if (this.onDialogueBeat) this.onDialogueBeat(this.currentSeq.beats.intro, 6000);
+      this.beginIntroWalk();
     }
 
     this.notifyState(true);
@@ -467,18 +390,41 @@ export class JailerCreedEngine3D {
 
   public startMission() {
     if (this.state.phase !== 'BRIEFING') return;
-    this.state.phase = 'PLAYING';
+    this.beginIntroWalk();
+  }
+
+  private beginIntroWalk() {
+    this.state.phase = 'INTRO_WALK';
+    this.cutsceneTimer = 2.2;
+    this.state.letterboxActive = true;
+    this.state.cinemaBanner = { ...this.currentSeq.cinemaBanner, portraitKey: 'tiger' };
     this.startTimeMs = Date.now();
-    soundManager.setTheme(this.currentSeq.id === 3 ? 'carnival' : 'stealth');
+    this.tigerRig.root.position.set(0, 0, 15.2);
+    this.tigerRig.root.rotation.set(0, Math.PI, 0);
+    soundManager.setTheme(this.currentSeq.id === 4 ? 'carnival' : 'stealth');
     soundManager.startCinematicBgm();
     if (this.onDialogueBeat) this.onDialogueBeat(this.currentSeq.beats.intro, 6000);
+    this.notifyState(true);
+  }
+
+  private finishIntroWalk() {
+    if (this.state.phase !== 'INTRO_WALK') return;
+    this.state.phase = 'PLAYING';
+    this.state.letterboxActive = false;
+    this.state.cinemaBanner = null;
     this.requestLookLock();
     this.notifyState(true);
   }
 
   public requestLookLock() {
-    if (document.pointerLockElement !== this.renderer.domElement) {
-      this.renderer.domElement.requestPointerLock?.();
+    if (this.inputBlocked) return;
+    const isTouch = window.matchMedia?.('(pointer: coarse)').matches;
+    if (!isTouch && this.renderer.domElement.requestPointerLock) {
+      try {
+        this.renderer.domElement.requestPointerLock();
+      } catch {
+        // Ignore gesture restrictions
+      }
     }
   }
 
@@ -486,16 +432,31 @@ export class JailerCreedEngine3D {
     this.activeTimeouts.forEach((id) => window.clearTimeout(id));
     this.activeTimeouts = [];
 
+    while (this.arenaGroup.children.length > 0) {
+      const child = this.arenaGroup.children[0];
+      this.arenaGroup.remove(child);
+    }
+
     this.enemies.forEach((e) => {
+      this.scene.remove(e.rig.root);
       if (e.laserLine) this.scene.remove(e.laserLine);
     });
     this.enemies = [];
-    this.platforms = [];
-    this.foliage = [];
-    this.sabotageNodes = [];
-    this.vijiGroup = null;
-    this.vijiCone = null;
-    this.escapeJetGroup = null;
+
+    this.npcProps.forEach((n) => this.scene.remove(n.root));
+    this.npcProps = [];
+
+    if (this.activeCameoAlly) {
+      this.scene.remove(this.activeCameoAlly.root);
+      this.activeCameoAlly = null;
+    }
+    this.activeCameoTimer = 0;
+
+    if (this.vijiGroup) {
+      this.scene.remove(this.vijiGroup);
+      this.vijiGroup = null;
+      this.vijiCone = null;
+    }
 
     if (this.rainPoints) {
       this.scene.remove(this.rainPoints);
@@ -505,194 +466,275 @@ export class JailerCreedEngine3D {
 
     this.projectiles.forEach((p) => this.scene.remove(p.mesh));
     this.projectiles = [];
+    this.thrownCigars.forEach((c) => this.scene.remove(c.mesh));
+    this.thrownCigars = [];
     this.particles.forEach((p) => this.scene.remove(p.mesh));
     this.particles = [];
     this.rings.forEach((r) => this.scene.remove(r.mesh));
     this.rings = [];
-    this.arenaGroup.clear();
   }
 
-  private applyAtmosphere(atmo: SequenceConfig['atmosphere']) {
-    if (atmo === 'ghats_dusk') {
-      this.scene.background = new THREE.Color(0x2a1b18);
-      this.scene.fog = new THREE.FogExp2(0x2a1b18, 0.012);
-      this.sunLight.color.setHex(0xffb46b);
-      this.sunLight.intensity = 2.2;
-      this.ambientLight.color.setHex(0xffe4c4);
-    } else if (atmo === 'river_dawn') {
-      this.scene.background = new THREE.Color(0x162436);
-      this.scene.fog = new THREE.FogExp2(0x162436, 0.013);
-      this.sunLight.color.setHex(0xbae6fd);
-      this.sunLight.intensity = 1.85;
-      this.ambientLight.color.setHex(0x7dd3fc);
-    } else if (atmo === 'goa_resort') {
-      this.scene.background = new THREE.Color(0x221024);
-      this.scene.fog = new THREE.FogExp2(0x221024, 0.012);
-      this.sunLight.color.setHex(0xfb7185);
-      this.sunLight.intensity = 1.95;
-      this.ambientLight.color.setHex(0xfde68a);
-    } else {
-      this.scene.background = new THREE.Color(0x131929);
-      this.scene.fog = new THREE.FogExp2(0x131929, 0.011);
-      this.sunLight.color.setHex(0xf97316);
-      this.sunLight.intensity = 2.25;
+  private applyAtmosphere(atm: SequenceConfig['atmosphere']) {
+    if (atm === 'shack_storm') {
+      this.scene.background = new THREE.Color(0x0b1120);
+      this.scene.fog = new THREE.FogExp2(0x0b1120, 0.017);
       this.ambientLight.color.setHex(0x93c5fd);
+      this.ambientLight.intensity = 0.72;
+      this.sunLight.color.setHex(0xfdba74);
+      this.sunLight.intensity = 1.65;
+      this.spawnRain(950);
+    } else if (atm === 'market_dusk') {
+      this.scene.background = new THREE.Color(0x2a1810);
+      this.scene.fog = new THREE.FogExp2(0x2a1810, 0.013);
+      this.ambientLight.color.setHex(0xfde68a);
+      this.ambientLight.intensity = 0.9;
+      this.sunLight.color.setHex(0xfb923c);
+      this.sunLight.intensity = 2.05;
+    } else if (atm === 'river_bridge') {
+      this.scene.background = new THREE.Color(0x0f172a);
+      this.scene.fog = new THREE.FogExp2(0x0f172a, 0.019);
+      this.ambientLight.color.setHex(0x94a3b8);
+      this.ambientLight.intensity = 0.72;
+      this.sunLight.color.setHex(0xf59e0b);
+      this.sunLight.intensity = 1.65;
+      this.spawnRain(1250);
+    } else if (atm === 'goa_villa') {
+      this.scene.background = new THREE.Color(0x261224);
+      this.scene.fog = new THREE.FogExp2(0x261224, 0.013);
+      this.ambientLight.color.setHex(0xfbcfe8);
+      this.ambientLight.intensity = 0.85;
+      this.sunLight.color.setHex(0xf59e0b);
+      this.sunLight.intensity = 1.95;
+    } else {
+      this.scene.background = new THREE.Color(0x3a1414);
+      this.scene.fog = new THREE.FogExp2(0x3a1414, 0.012);
+      this.ambientLight.color.setHex(0xfdba74);
+      this.ambientLight.intensity = 0.88;
+      this.sunLight.color.setHex(0xf97316);
+      this.sunLight.intensity = 2.15;
     }
   }
 
-  private addPlatform(
-    x: number,
-    yBase: number,
-    z: number,
-    w: number,
-    h: number,
-    d: number,
-    texOrColor: THREE.CanvasTexture | number,
-    climbable: boolean = true
-  ) {
-    const mat =
-      typeof texOrColor === 'number'
-        ? new THREE.MeshStandardMaterial({ color: texOrColor, roughness: 0.78 })
-        : new THREE.MeshStandardMaterial({ map: texOrColor, roughness: 0.75 });
-
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    mesh.position.set(x, yBase + h / 2, z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.arenaGroup.add(mesh);
-
-    // Subtle rooftop climb ledge trim strip
-    if (climbable && yBase + h >= 1.5) {
-      const trim = new THREE.Mesh(
-        new THREE.BoxGeometry(w + 0.06, 0.1, d + 0.06),
-        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5 })
-      );
-      trim.position.set(x, yBase + h - 0.04, z);
-      this.arenaGroup.add(trim);
+  private spawnRain(count: number) {
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 44;
+      pos[i * 3 + 1] = Math.random() * 20;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 44;
     }
-
-    this.platforms.push({
-      minX: x - w / 2,
-      maxX: x + w / 2,
-      minZ: z - d / 2,
-      maxZ: z + d / 2,
-      topY: yBase + h,
-      solidHeight: h,
-      climbable,
-      mesh
-    });
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({ color: 0xcbd5e1, size: 0.14, transparent: true, opacity: 0.48 });
+    this.rainPoints = new THREE.Points(geo, mat);
+    this.scene.add(this.rainPoints);
   }
 
-  private addFoliagePatch(x: number, z: number, radius: number = 2.0) {
-    const meshes: THREE.Mesh[] = [];
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 });
-    for (let i = 0; i < 4; i++) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.52, 10, 10), leafMat);
-      puff.position.set(x + (Math.random() - 0.5) * radius * 0.8, 0.75, z + (Math.random() - 0.5) * radius * 0.8);
-      puff.scale.y = 1.25;
-      puff.castShadow = true;
-      this.arenaGroup.add(puff);
-      meshes.push(puff);
+  private populateActCastAndEnemies(actId: number) {
+    if (actId === 1) {
+      // ACT 1: Seaside Shack Massacre + Boss Captain Raju
+      this.spawnEnemyAgent([new THREE.Vector3(-4.5, 0, 2.5), new THREE.Vector3(-4.5, 0, -4.0)]);
+      this.spawnEnemyAgent([new THREE.Vector3(4.5, 0, 2.5), new THREE.Vector3(4.5, 0, -4.0)]);
+      this.spawnEnemyAgent([new THREE.Vector3(-3.0, 0, -7.5), new THREE.Vector3(3.0, 0, -7.5)]);
+      this.spawnEnemyAgent([new THREE.Vector3(-9.5, 3.0, -2.0)], { yLevel: 3.0, isSniper: true });
+      this.spawnEnemyAgent([new THREE.Vector3(9.5, 3.0, -2.0)], { yLevel: 3.0, isSniper: true });
+      this.spawnEnemyAgent([new THREE.Vector3(0, 2.4, -10.5)], {
+        yLevel: 2.4,
+        kind: 'raju',
+        badgeText: 'CAPTAIN RAJU',
+        isBoss: true,
+        hp: 220
+      });
+    } else if (actId === 2) {
+      // ACT 2: Mylapore Bazaar — Viji Pandian (Family Cover), Vimal by Cab, 5 Market Scouts
+      const viji = createVijiCharacter();
+      viji.root.position.copy(this.worldData.vijiSpawn || new THREE.Vector3(0.5, 0, 7.5));
+      viji.root.rotation.y = this.vijiAngle;
+      this.vijiGroup = viji.root;
+      this.vijiCone = viji.visionCone;
+      this.scene.add(viji.root);
+
+      const vimal = createAllyCharacter('vimal');
+      vimal.root.position.set(4.1, 0, 12.2);
+      vimal.root.rotation.y = -Math.PI * 0.65;
+      this.scene.add(vimal.root);
+      this.npcProps.push(vimal);
+
+      this.spawnEnemyAgent([new THREE.Vector3(-4.5, 0, 1.5), new THREE.Vector3(-4.5, 0, -6.5)]);
+      this.spawnEnemyAgent([new THREE.Vector3(4.5, 0, 0.5), new THREE.Vector3(4.5, 0, -6.5)]);
+      this.spawnEnemyAgent([new THREE.Vector3(-1.5, 0, -8.5), new THREE.Vector3(2.2, 0, -8.5)]);
+      this.spawnEnemyAgent([new THREE.Vector3(-10.5, 3.1, -1.5)], { yLevel: 3.1, isSniper: true });
+      this.spawnEnemyAgent([new THREE.Vector3(10.5, 3.1, -3.5)], { yLevel: 3.1, isSniper: true });
+    } else if (actId === 3) {
+      // ACT 3: Attappadi Bridge — Vimal & Moorthy Sir ducking + 5 Convoy Fighters + Boss Dileep
+      const vimal = createAllyCharacter('vimal');
+      vimal.root.position.set(-5.8, 0, 13.5);
+      vimal.root.rotation.y = Math.PI;
+      this.scene.add(vimal.root);
+      this.npcProps.push(vimal);
+
+      const moorthy = createAllyCharacter('moorthy');
+      moorthy.root.position.set(-3.2, 0, 13.8);
+      moorthy.root.rotation.y = Math.PI;
+      moorthy.hips.position.y = 0.72; // Ducking in panic behind taxi!
+      this.scene.add(moorthy.root);
+      this.npcProps.push(moorthy);
+
+      this.spawnEnemyAgent([new THREE.Vector3(-5.0, 0, 3.0), new THREE.Vector3(-1.5, 0, 3.0)]);
+      this.spawnEnemyAgent([new THREE.Vector3(5.0, 0, 1.5), new THREE.Vector3(5.0, 0, -5.0)]);
+      this.spawnEnemyAgent([new THREE.Vector3(-4.5, 0, -8.5), new THREE.Vector3(4.5, 0, -8.5)]);
+      this.spawnEnemyAgent([new THREE.Vector3(-9.0, 2.8, -1.0)], { yLevel: 2.8, isSniper: true });
+      this.spawnEnemyAgent([new THREE.Vector3(2.0, 0, -9.5)]);
+      this.spawnEnemyAgent([new THREE.Vector3(0, 3.0, -11.5)], {
+        yLevel: 3.0,
+        kind: 'dileep',
+        badgeText: 'DILEEP (BOSS)',
+        isBoss: true,
+        hp: 260
+      });
+    } else if (actId === 4) {
+      // ACT 4: Goa Portuguese Villa — Kantha watching on upper balcony + Snipers & Villa Guards
+      const kantha = createEnemyCharacter('kantha', 'KANTHA KALPAK');
+      kantha.root.position.set(0, 3.4, -14.8);
+      this.scene.add(kantha.root);
+      this.npcProps.push(kantha);
+
+      this.spawnEnemyAgent([new THREE.Vector3(-4.8, 0, 4.5), new THREE.Vector3(4.8, 0, 4.5)]);
+      this.spawnEnemyAgent([new THREE.Vector3(-5.0, 0, -2.5), new THREE.Vector3(-5.0, 0, -8.5)]);
+      this.spawnEnemyAgent([new THREE.Vector3(5.0, 0, -2.5), new THREE.Vector3(5.0, 0, -8.5)]);
+      this.spawnEnemyAgent([new THREE.Vector3(-2.5, 0, -9.0), new THREE.Vector3(2.5, 0, -9.0)]);
+      this.spawnEnemyAgent([new THREE.Vector3(-10.5, 3.2, 2)], { yLevel: 3.2, isSniper: true });
+      this.spawnEnemyAgent([new THREE.Vector3(10.5, 3.2, 2)], { yLevel: 3.2, isSniper: true });
+      this.spawnEnemyAgent([new THREE.Vector3(0, 3.4, -11.5)], { yLevel: 3.4, speed: 3.0 });
+      this.spawnEnemyAgent([new THREE.Vector3(3.5, 3.4, -12.0)], { yLevel: 3.4, speed: 3.0 });
+    } else {
+      // ACT 5: Dabolim Runway Climax — Chakri at Jet Stairs + Final Boss Bodhi Kalpak
+      const chakri = createEnemyCharacter('chakri', 'CHAKRI KALPAK');
+      chakri.root.position.set(2.8, 0, -13.0);
+      this.scene.add(chakri.root);
+      this.npcProps.push(chakri);
+
+      this.spawnEnemyAgent([new THREE.Vector3(-5.2, 0, 0), new THREE.Vector3(0, 0, 0)]);
+      this.spawnEnemyAgent([new THREE.Vector3(5.2, 0, -2), new THREE.Vector3(0, 0, -4)]);
+      this.spawnEnemyAgent([new THREE.Vector3(-4.5, 0, -7.5), new THREE.Vector3(4.5, 0, -7.5)]);
+      this.spawnEnemyAgent([new THREE.Vector3(-11.5, 3.1, -3)], { yLevel: 3.1, isSniper: true });
+      this.spawnEnemyAgent([new THREE.Vector3(11.5, 3.1, -3)], { yLevel: 3.1, isSniper: true });
+      this.spawnEnemyAgent([new THREE.Vector3(-1.8, 0, -10.5)]);
+      this.spawnEnemyAgent([new THREE.Vector3(0, 0, -8.2)], {
+        kind: 'bodhi',
+        badgeText: 'BODHI KALPAK (BOSS)',
+        isBoss: true,
+        hp: 360
+      });
     }
-    this.foliage.push({ pos: new THREE.Vector3(x, 0, z), radius, meshes });
-  }
-
-  private addSabotageNode(id: string, label: string, pos: THREE.Vector3) {
-    const group = new THREE.Group();
-    group.position.copy(pos);
-
-    const crate = new THREE.Mesh(
-      new THREE.BoxGeometry(0.95, 1.05, 0.95),
-      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.35 })
-    );
-    crate.position.y = 0.52;
-    crate.castShadow = true;
-
-    const beacon = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.32, 0),
-      new THREE.MeshBasicMaterial({ color: 0xf97316 })
-    );
-    beacon.position.y = 1.45;
-    group.add(crate, beacon);
-    this.arenaGroup.add(group);
-
-    this.sabotageNodes.push({ id, label, pos: pos.clone(), done: false, group, beacon });
   }
 
   private spawnEnemyAgent(
     waypoints: THREE.Vector3[],
-    options: { isSniper?: boolean; isBoss?: boolean; hp?: number; speed?: number; yLevel?: number } = {}
+    opts: {
+      isBoss?: boolean;
+      isSniper?: boolean;
+      hp?: number;
+      speed?: number;
+      yLevel?: number;
+      kind?: 'thug' | 'sniper' | 'raju' | 'dileep' | 'bodhi';
+      badgeText?: string;
+    } = {}
   ) {
-    const id = this.nextEnemyId++;
-    const isSniper = Boolean(options.isSniper);
-    const isBoss = Boolean(options.isBoss);
-    const tint = isBoss ? 0xdc2626 : isSniper ? 0x10b981 : 0x3f3f46;
-    const emissive = isBoss ? 0x7f1d1d : isSniper ? 0x064e3b : 0x000000;
-    const scale = isBoss ? 1.2 : 1.0;
-
-    const rig = this.createSkeletalRig(tint, emissive, scale, isBoss);
+    const kind = opts.kind || (opts.isSniper ? 'sniper' : 'thug');
+    const rig = createEnemyCharacter(kind, opts.badgeText);
     const start = waypoints[0].clone();
-    if (options.yLevel !== undefined) start.y = options.yLevel;
+    if (opts.yLevel !== undefined) start.y = opts.yLevel;
     rig.root.position.copy(start);
-    this.scene.add(rig.root);
 
-    // Invisible crisp raycast hitboxes scaled slightly generously for smooth shooting
+    if (opts.isBoss) {
+      const aura = new THREE.Mesh(
+        new THREE.RingGeometry(0.65, 0.85, 24),
+        new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide })
+      );
+      aura.rotation.x = -Math.PI / 2;
+      aura.position.y = 0.04;
+      rig.root.add(aura);
+    }
+
     const headHitbox = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32 * scale, 8, 8),
+      new THREE.SphereGeometry(0.28, 8, 8),
       new THREE.MeshBasicMaterial({ visible: false })
     );
-    headHitbox.position.y = 1.65 * scale;
-    headHitbox.userData = { hitType: isBoss ? 'boss_head' : 'enemy_head', enemyId: id };
+    headHitbox.position.set(0, 1.72, 0);
 
     const bodyHitbox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.75 * scale, 1.15 * scale, 0.55 * scale),
+      new THREE.BoxGeometry(0.95, 1.35, 0.7),
       new THREE.MeshBasicMaterial({ visible: false })
     );
-    bodyHitbox.position.y = 0.9 * scale;
-    bodyHitbox.userData = { hitType: isBoss ? 'boss_body' : 'enemy_body', enemyId: id };
+    bodyHitbox.position.set(0, 0.9, 0);
 
+    const id = `enemy_${this.enemies.length + 1}`;
+    headHitbox.userData = { hitType: opts.isBoss ? 'boss_head' : 'enemy_head', enemyId: id };
+    bodyHitbox.userData = { hitType: opts.isBoss ? 'boss_body' : 'enemy_body', enemyId: id };
     rig.root.add(headHitbox, bodyHitbox);
 
+    let windupRing: THREE.Mesh | undefined;
+    if (!opts.isSniper) {
+      windupRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.6, 0.85, 20),
+        new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+      );
+      windupRing.rotation.x = -Math.PI / 2;
+      windupRing.position.y = 0.06;
+      rig.root.add(windupRing);
+    }
+
+    // Subtle ground awareness vision wedge for patrolling enemies
+    let visionCone: THREE.Mesh | undefined;
+    if (!opts.isSniper && !opts.isBoss) {
+      visionCone = new THREE.Mesh(
+        new THREE.CircleGeometry(7.5, 18, Math.PI * 0.34, Math.PI * 0.32),
+        new THREE.MeshBasicMaterial({
+          color: 0xf97316,
+          transparent: true,
+          opacity: 0.12,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        })
+      );
+      visionCone.rotation.x = -Math.PI / 2;
+      visionCone.position.y = 0.04;
+      rig.root.add(visionCone);
+    }
+
     let laserLine: THREE.Line | undefined;
-    if (isSniper) {
-      const mat = new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.7 });
-      const geo = new THREE.BufferGeometry().setFromPoints([
-        start.clone().add(new THREE.Vector3(0, 1.45, 0)),
-        this.tigerRig.root.position.clone().add(new THREE.Vector3(0, 1.3, 0))
-      ]);
-      laserLine = new THREE.Line(geo, mat);
+    if (opts.isSniper) {
+      laserLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]),
+        new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.72 })
+      );
+      laserLine.visible = false;
       this.scene.add(laserLine);
     }
 
-    const windupRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.65, 0.85, 24),
-      new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0 })
-    );
-    windupRing.rotation.x = -Math.PI / 2;
-    windupRing.position.y = 0.08;
-    rig.root.add(windupRing);
-
-    const maxHp = options.hp ?? (isBoss ? 320 : isSniper ? 80 : 100);
+    this.scene.add(rig.root);
+    const maxHp = opts.hp || (opts.isSniper ? 75 : 100);
     this.enemies.push({
       id,
       rig,
       headHitbox,
       bodyHitbox,
-      isSniper,
-      isBoss,
       hp: maxHp,
       maxHp,
       alive: true,
+      isBoss: Boolean(opts.isBoss),
+      isSniper: Boolean(opts.isSniper),
       alerted: false,
       awareness: 0,
-      speed: options.speed ?? (isSniper ? 0 : isBoss ? 3.2 : 2.1),
       patrolWaypoints: waypoints,
       wpIdx: 0,
+      speed: opts.speed || (opts.isBoss ? 4.3 : 2.9),
       lurePos: null,
       lureTimer: 0,
-      attackCooldown: 1.5,
+      attackCooldown: 1.0,
       windupTimer: 0,
       windupRing,
+      visionCone,
       sniperLock: 0,
       laserLine,
       ragdollVel: new THREE.Vector3(),
@@ -700,176 +742,7 @@ export class JailerCreedEngine3D {
     });
   }
 
-  private buildSequenceWorld(seqId: number) {
-    const cobble = createCobblestoneTexture(14, 14).map;
-    const asphalt = createAsphaltTexture(12, 12).map;
-    const ochre = createStuccoTexture('#c2854c').map;
-    const terracotta = createStuccoTexture('#9a3412').map;
-    const wood = createWoodPlankTexture().map;
-
-    // Ground plane
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(60, 60),
-      new THREE.MeshStandardMaterial({ map: seqId <= 2 ? cobble : asphalt, roughness: 0.88 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    this.arenaGroup.add(ground);
-
-    if (seqId === 1) {
-      // SEQUENCE 1: Western Ghats Foothills Market & Clocktower
-      // Left & Right Two-Story Market Rooftops + Step Crates!
-      this.addPlatform(-9.5, 0, 2, 6.5, 3.0, 14, ochre, true);
-      this.addPlatform(-6.0, 0, 7.5, 2.2, 1.5, 2.2, wood, true); // Climbable step crate
-
-      this.addPlatform(9.5, 0, -1, 6.5, 3.0, 15, terracotta, true);
-      this.addPlatform(5.8, 0, 5.0, 2.2, 1.5, 2.2, wood, true);
-
-      // Clocktower Overlook at North End
-      this.addPlatform(0, 0, -13.5, 7.0, 3.2, 5.5, ochre, true);
-      this.addPlatform(-4.2, 0, -11.5, 2.2, 1.6, 2.2, wood, true);
-
-      // Foliage Stealth Bushes along center square
-      this.addFoliagePatch(-3.5, 7.0, 2.1);
-      this.addFoliagePatch(3.2, 2.5, 2.1);
-      this.addFoliagePatch(-2.2, -5.5, 2.2);
-
-      // Sabotage Node: Clocktower Jammer Signal
-      this.addSabotageNode('seq1_signal', 'Clocktower Signal', new THREE.Vector3(0, 3.2, -13.0));
-
-      // Viji Patrol & Vision Cone (Avoid open combat near her!)
-      this.vijiGroup = new THREE.Group();
-      this.vijiGroup.position.set(-4.5, 0, 11.5);
-      const vBody = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.3, 0.4, 1.55, 10),
-        new THREE.MeshStandardMaterial({ color: 0xbe123c })
-      );
-      vBody.position.y = 0.78;
-      const vHead = new THREE.Mesh(
-        new THREE.SphereGeometry(0.24, 10, 10),
-        new THREE.MeshStandardMaterial({ color: 0xc68652 })
-      );
-      vHead.position.y = 1.72;
-      const coneGeo = new THREE.ConeGeometry(4.2, 9.0, 16, 1, true);
-      coneGeo.rotateX(Math.PI / 2);
-      coneGeo.translate(0, 0.25, 4.6);
-      this.vijiCone = new THREE.Mesh(
-        coneGeo,
-        new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.2, side: THREE.DoubleSide })
-      );
-      this.vijiGroup.add(vBody, vHead, this.vijiCone);
-      this.arenaGroup.add(this.vijiGroup);
-
-      // 4 Patrolling Scouts + 1 Clocktower Lookout
-      this.spawnEnemyAgent([new THREE.Vector3(-4, 0, 2), new THREE.Vector3(3.5, 0, 2)]);
-      this.spawnEnemyAgent([new THREE.Vector3(4.5, 0, -5), new THREE.Vector3(-4.5, 0, -5)]);
-      this.spawnEnemyAgent([new THREE.Vector3(-1.5, 0, -8.5), new THREE.Vector3(4.5, 0, -8.5)]);
-      this.spawnEnemyAgent([new THREE.Vector3(9.5, 3.0, 2), new THREE.Vector3(9.5, 3.0, -5)], { yLevel: 3.0 });
-      this.spawnEnemyAgent([new THREE.Vector3(1.5, 3.2, -13.5)], { yLevel: 3.2, isSniper: true });
-    } else if (seqId === 2) {
-      // SEQUENCE 2: Riverside Highway Outpost & Dileep Boss
-      this.addPlatform(-9.5, 0, 3, 4.5, 3.0, 11, wood, true);
-      this.addPlatform(-6.5, 0, 7.5, 2.0, 1.5, 2.0, 0x475569, true);
-
-      // Convoy Trucks as Cover / Climbables
-      this.addPlatform(-3.5, 0, 1.5, 2.4, 1.8, 5.2, 0x0f172a, true);
-      this.addPlatform(4.2, 0, -1.5, 2.4, 1.8, 5.2, 0x1e293b, true);
-
-      // Upper Wooden Outpost Deck (Boss Dileep)
-      this.addPlatform(0, 0, -11.5, 13.0, 3.0, 6.5, wood, true);
-      this.addPlatform(7.5, 0, -8.5, 2.2, 1.5, 2.4, 0x78350f, true);
-
-      this.addFoliagePatch(-4.0, 8.0, 2.0);
-      this.addFoliagePatch(4.0, 6.5, 2.0);
-
-      this.addSabotageNode('seq2_fuel', 'Convoy Fuel Valve', new THREE.Vector3(-3.5, 0, -4.5));
-
-      this.spawnEnemyAgent([new THREE.Vector3(-5.5, 0, 4), new THREE.Vector3(1.5, 0, 4)]);
-      this.spawnEnemyAgent([new THREE.Vector3(5.5, 0, 3), new THREE.Vector3(0.5, 0, -3)]);
-      this.spawnEnemyAgent([new THREE.Vector3(-4.5, 0, -6.5), new THREE.Vector3(3.5, 0, -6.5)]);
-      this.spawnEnemyAgent([new THREE.Vector3(-9.5, 3.0, 0)], { yLevel: 3.0, isSniper: true });
-      this.spawnEnemyAgent([new THREE.Vector3(-3.5, 3.0, -11.5), new THREE.Vector3(3.5, 3.0, -11.5)], { yLevel: 3.0 });
-
-      // Boss: DILEEP on Upper Wooden Deck!
-      this.spawnEnemyAgent([new THREE.Vector3(0, 3.0, -11.5)], { isBoss: true, hp: 260, yLevel: 3.0 });
-    } else if (seqId === 3) {
-      // SEQUENCE 3: Goa Coastal Resort — Portuguese Courtyard & Balconies
-      // West & East Resort Wings + Balconies
-      this.addPlatform(-10.5, 0, -2, 6.0, 3.2, 18, ochre, true);
-      this.addPlatform(-6.8, 0, 6.0, 2.2, 1.6, 2.2, wood, true);
-
-      this.addPlatform(10.5, 0, -2, 6.0, 3.2, 18, terracotta, true);
-      this.addPlatform(6.8, 0, 6.0, 2.2, 1.6, 2.2, wood, true);
-
-      // North Grand Villa Balcony
-      this.addPlatform(0, 0, -13.5, 16.0, 3.2, 6.0, ochre, true);
-
-      // Center Courtyard Gazebo Cover
-      this.addPlatform(0, 0, 0, 3.2, 1.4, 3.2, 0xfef3c7, true);
-
-      this.addFoliagePatch(-4.5, 8.5, 2.1);
-      this.addFoliagePatch(4.5, 8.5, 2.1);
-      this.addFoliagePatch(-5.0, -4.5, 2.0);
-      this.addFoliagePatch(5.0, -4.5, 2.0);
-
-      this.addSabotageNode('seq3_ledger1', 'Kalpak Vault Ledger West', new THREE.Vector3(-10.5, 3.2, -5.0));
-      this.addSabotageNode('seq3_ledger2', 'Kalpak Vault Ledger East', new THREE.Vector3(10.5, 3.2, -5.0));
-
-      // Ground guards & Rooftop Counter-Snipers
-      this.spawnEnemyAgent([new THREE.Vector3(-4.5, 0, 4.5), new THREE.Vector3(4.5, 0, 4.5)]);
-      this.spawnEnemyAgent([new THREE.Vector3(-5.0, 0, -2.5), new THREE.Vector3(-5.0, 0, -8.5)]);
-      this.spawnEnemyAgent([new THREE.Vector3(5.0, 0, -2.5), new THREE.Vector3(5.0, 0, -8.5)]);
-      this.spawnEnemyAgent([new THREE.Vector3(-2.5, 0, -8.5), new THREE.Vector3(2.5, 0, -8.5)]);
-      this.spawnEnemyAgent([new THREE.Vector3(-10.5, 3.2, 2)], { yLevel: 3.2, isSniper: true });
-      this.spawnEnemyAgent([new THREE.Vector3(10.5, 3.2, 2)], { yLevel: 3.2, isSniper: true });
-      this.spawnEnemyAgent([new THREE.Vector3(-3.0, 3.2, -13.5), new THREE.Vector3(3.0, 3.2, -13.5)], { yLevel: 3.2 });
-      this.spawnEnemyAgent([new THREE.Vector3(0, 3.2, -12.0)], { yLevel: 3.2, isSniper: true });
-    } else {
-      // SEQUENCE 4: Dabolim Airstrip Climax & Bodhi Kalpak Final Duel
-      // Hangar Catwalks Left & Right
-      this.addPlatform(-11.0, 0, 0, 5.0, 3.0, 18, 0x334155, true);
-      this.addPlatform(-7.8, 0, 7.5, 2.2, 1.5, 2.2, wood, true);
-      this.addPlatform(11.0, 0, 0, 5.0, 3.0, 18, 0x334155, true);
-      this.addPlatform(7.8, 0, 7.5, 2.2, 1.5, 2.2, wood, true);
-
-      // Runway Baggage Carts Cover
-      this.addPlatform(-4.2, 0, 5.0, 2.6, 1.3, 1.8, 0xca8a04, true);
-      this.addPlatform(4.2, 0, 5.0, 2.6, 1.3, 1.8, 0xca8a04, true);
-
-      // Kalpak Escape Jet on North Tarmac
-      this.escapeJetGroup = new THREE.Group();
-      this.escapeJetGroup.position.set(0, 0, -12.5);
-      const fuselage = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.15, 1.15, 10.5, 14),
-        new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.65, roughness: 0.25 })
-      );
-      fuselage.rotation.z = Math.PI / 2;
-      fuselage.position.y = 2.0;
-      const wings = new THREE.Mesh(
-        new THREE.BoxGeometry(3.2, 0.2, 13.5),
-        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.6 })
-      );
-      wings.position.set(0, 1.65, 0);
-      this.escapeJetGroup.add(fuselage, wings);
-      this.arenaGroup.add(this.escapeJetGroup);
-
-      // 2 Sabotage Landing Gear Clamps under the Escape Jet wings
-      this.addSabotageNode('seq4_clamp1', 'Port Wheel Clamp', new THREE.Vector3(-4.0, 0, -10.0));
-      this.addSabotageNode('seq4_clamp2', 'Starboard Wheel Clamp', new THREE.Vector3(4.0, 0, -10.0));
-
-      this.addFoliagePatch(-6.5, 9.5, 2.0);
-      this.addFoliagePatch(6.5, 9.5, 2.0);
-
-      // Perimeter Guards + Hangar Snipers + Final Boss: BODHI KALPAK!
-      this.spawnEnemyAgent([new THREE.Vector3(-5.0, 0, 0), new THREE.Vector3(0, 0, 0)]);
-      this.spawnEnemyAgent([new THREE.Vector3(5.0, 0, -2), new THREE.Vector3(0, 0, -4)]);
-      this.spawnEnemyAgent([new THREE.Vector3(-4.5, 0, -7.5), new THREE.Vector3(4.5, 0, -7.5)]);
-      this.spawnEnemyAgent([new THREE.Vector3(-11.0, 3.0, -3)], { yLevel: 3.0, isSniper: true });
-      this.spawnEnemyAgent([new THREE.Vector3(11.0, 3.0, -3)], { yLevel: 3.0, isSniper: true });
-      this.spawnEnemyAgent([new THREE.Vector3(-1.5, 0, -10.5)]);
-      this.spawnEnemyAgent([new THREE.Vector3(0, 0, -8.5)], { isBoss: true, hp: 360 });
-    }
-  }
+  // ==================== INPUT & CONTROLS ====================
 
   private bindEvents() {
     window.addEventListener('resize', this.onResize);
@@ -899,8 +772,31 @@ export class JailerCreedEngine3D {
     this.composer.setSize(w, h);
   };
 
+  public setInputBlocked(blocked: boolean) {
+    this.inputBlocked = blocked;
+    if (blocked) {
+      this.keys = { w: false, a: false, s: false, d: false };
+      this.isDraggingOrbit = false;
+      this.touchVector = { x: 0, z: 0 };
+      if (document.pointerLockElement === this.renderer.domElement) {
+        document.exitPointerLock();
+      }
+    }
+  }
+
+  private isFormElementTarget(target: EventTarget | null): boolean {
+    const el = target as HTMLElement | null;
+    return Boolean(
+      el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+    );
+  }
+
   private onPointerDown = (e: PointerEvent) => {
     if (this.inputBlocked) return;
+    if (this.state.phase === 'INTRO_WALK') {
+      this.finishIntroWalk();
+      return;
+    }
     if (this.state.phase !== 'PLAYING' && this.state.phase !== 'HUKUM_OVERDRIVE') return;
     soundManager.startCinematicBgm();
 
@@ -939,27 +835,14 @@ export class JailerCreedEngine3D {
     }
   };
 
-  public setInputBlocked(blocked: boolean) {
-    this.inputBlocked = blocked;
-    if (blocked) {
-      this.keys = { w: false, a: false, s: false, d: false };
-      this.isDraggingOrbit = false;
-      this.touchVector = { x: 0, z: 0 };
-      if (document.pointerLockElement === this.renderer.domElement) {
-        document.exitPointerLock();
-      }
-    }
-  }
-
-  private isFormElementTarget(target: EventTarget | null): boolean {
-    const el = target as HTMLElement | null;
-    return Boolean(
-      el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
-    );
-  }
-
   private onKeyDown = (e: KeyboardEvent) => {
     if (this.inputBlocked || this.isFormElementTarget(e.target)) return;
+
+    if (this.state.phase === 'INTRO_WALK' && (e.code === 'Space' || e.code === 'Enter')) {
+      e.preventDefault();
+      this.finishIntroWalk();
+      return;
+    }
     if (this.state.phase === 'BRIEFING' && (e.code === 'Space' || e.code === 'Enter')) {
       e.preventDefault();
       this.startMission();
@@ -988,9 +871,7 @@ export class JailerCreedEngine3D {
         this.toggleAim(true);
         break;
       case 'KeyC':
-        this.state.crouching = !this.state.crouching;
-        soundManager.playUiClick();
-        this.notifyState(true);
+        this.toggleCrouch();
         break;
       case 'Space':
         e.preventDefault();
@@ -1006,7 +887,7 @@ export class JailerCreedEngine3D {
         this.toggleTigerInstinct();
         break;
       case 'KeyQ':
-        this.triggerWhistle();
+        this.triggerCigarToss();
         break;
       case 'KeyR':
         this.triggerHukumOverdrive();
@@ -1048,6 +929,13 @@ export class JailerCreedEngine3D {
     this.touchVector.z = dz;
   }
 
+  public toggleCrouch() {
+    if (this.state.phase !== 'PLAYING' && this.state.phase !== 'HUKUM_OVERDRIVE') return;
+    this.state.crouching = !this.state.crouching;
+    soundManager.playUiClick();
+    this.notifyState(true);
+  }
+
   public toggleAim(explicit?: boolean) {
     if (this.state.phase !== 'PLAYING' && this.state.phase !== 'HUKUM_OVERDRIVE') return;
     const next = typeof explicit === 'boolean' ? explicit : !this.state.aiming;
@@ -1065,27 +953,27 @@ export class JailerCreedEngine3D {
 
     if (this.state.tigerInstinct) {
       this.instinctLight.intensity = 2.8;
-      this.bloomPass.strength = 0.65;
+      this.bloomPass.strength = 0.62;
       this.enemies.forEach((e) => {
         if (!e.alive) return;
         e.rig.meshes.forEach((m) => {
           const mat = m.material as THREE.MeshStandardMaterial;
           if (mat && mat.emissive) {
             mat.emissive.setHex(e.isBoss ? 0xfacc15 : 0xef4444);
-            mat.emissiveIntensity = e.isBoss ? 1.1 : 0.75;
+            mat.emissiveIntensity = e.isBoss ? 0.95 : 0.65;
           }
         });
       });
       this.emitFloat('TIGER INSTINCT ACTIVE', 'cyan');
     } else {
       this.instinctLight.intensity = 0;
-      this.bloomPass.strength = 0.35;
+      this.bloomPass.strength = 0.34;
       this.enemies.forEach((e) => {
         e.rig.meshes.forEach((m) => {
           const mat = m.material as THREE.MeshStandardMaterial;
           if (mat && mat.emissive) {
-            mat.emissive.setHex(e.isBoss ? 0x7f1d1d : e.isSniper ? 0x064e3b : 0x000000);
-            mat.emissiveIntensity = e.isBoss || e.isSniper ? 0.15 : 0;
+            mat.emissive.setHex(0x000000);
+            mat.emissiveIntensity = 0;
           }
         });
       });
@@ -1096,16 +984,19 @@ export class JailerCreedEngine3D {
   public triggerParkourOrJump() {
     if (this.state.phase !== 'PLAYING' && this.state.phase !== 'HUKUM_OVERDRIVE') return;
     const pos = this.tigerRig.root.position;
-    // Check if next to a climbable elevated platform edge -> auto parkour vault!
-    for (const p of this.platforms) {
-      if (!p.climbable || p.topY <= pos.y + 0.3 || p.topY > pos.y + 3.6) continue;
+    for (const p of this.worldData.platforms) {
+      if (!p.climbable || p.topY <= pos.y + 0.3 || p.topY > pos.y + 3.8) continue;
       const dx = Math.max(p.minX - pos.x, 0, pos.x - p.maxX);
       const dz = Math.max(p.minZ - pos.z, 0, pos.z - p.maxZ);
-      const edgeDist = Math.hypot(dx, dz);
-      if (edgeDist < 2.2) {
+      if (Math.hypot(dx, dz) < 2.3) {
         const cx = THREE.MathUtils.clamp(pos.x, p.minX + 0.6, p.maxX - 0.6);
         const cz = THREE.MathUtils.clamp(pos.z, p.minZ + 0.6, p.maxZ - 0.6);
-        pos.set(cx, p.topY, cz);
+        this.vaultArc = {
+          start: pos.clone(),
+          end: new THREE.Vector3(cx, p.topY, cz),
+          elapsed: 0,
+          duration: 0.32
+        };
         this.tigerVelY = 0;
         this.tigerOnGround = true;
         this.state.crouching = false;
@@ -1124,53 +1015,138 @@ export class JailerCreedEngine3D {
     }
   }
 
+  public triggerWhistle() {
+    this.triggerCigarToss();
+  }
+
+  public triggerCigarToss() {
+    if (this.state.phase !== 'PLAYING' && this.state.phase !== 'HUKUM_OVERDRIVE') return;
+    soundManager.playTempleBell();
+    this.tigerActionMode = 'cigar_toss';
+    this.tigerActionTimer = 0.38;
+
+    const pPos = this.tigerRig.root.position.clone();
+    const fwdX = -Math.sin(this.cameraYaw);
+    const fwdZ = -Math.cos(this.cameraYaw);
+    const landing = new THREE.Vector3(
+      THREE.MathUtils.clamp(pPos.x + fwdX * 6.5, -16, 16),
+      0.15,
+      THREE.MathUtils.clamp(pPos.z + fwdZ * 6.5, -16, 16)
+    );
+
+    const cigarProj = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.05, 0.35, 8),
+      new THREE.MeshBasicMaterial({ color: 0xf97316 })
+    );
+    cigarProj.position.copy(pPos).add(new THREE.Vector3(0, 1.5, 0));
+    this.scene.add(cigarProj);
+
+    this.thrownCigars.push({
+      mesh: cigarProj,
+      start: cigarProj.position.clone(),
+      end: landing,
+      elapsed: 0,
+      duration: 0.45
+    });
+  }
+
+  private onCigarLanded(landing: THREE.Vector3) {
+    this.spawnRing(landing.clone(), 0xf97316, 10);
+
+    // Check explosive red fuel barrels nearby -> trigger blockbuster chain explosion!
+    const barrel = this.worldData.barrels.find((b) => !b.exploded && b.pos.distanceTo(landing) < 3.5);
+    if (barrel) {
+      this.detonateBarrel(barrel);
+      return;
+    }
+
+    // Otherwise lure nearest patrolling guard
+    const nearest = this.enemies
+      .filter((e) => e.alive && !e.alerted && e.rig.root.position.distanceTo(landing) < 14)
+      .sort((a, b) => a.rig.root.position.distanceTo(landing) - b.rig.root.position.distanceTo(landing))[0];
+
+    if (nearest) {
+      nearest.lurePos = landing.clone();
+      nearest.lureTimer = 6.0;
+      this.emitFloat('CIGAR TOSS · GUARD LURED!', 'emerald');
+    } else {
+      this.emitFloat('CIGAR TOSS!', 'gold');
+    }
+  }
+
+  private detonateBarrel(barrel: ExplosiveBarrel) {
+    if (barrel.exploded) return;
+    barrel.exploded = true;
+    barrel.mesh.visible = false;
+    soundManager.playExplosion();
+    this.cameraShake = 0.6;
+    this.spawnParticles(barrel.pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 36, [0xf97316, 0xfacc15, 0xef4444, 0xffffff], 11);
+    this.spawnRing(barrel.pos.clone().add(new THREE.Vector3(0, 0.12, 0)), 0xf97316, 16);
+    this.emitFloat('BARREL EXPLOSION! +350', 'crimson');
+    this.state.score += 350;
+
+    this.enemies.forEach((e) => {
+      if (e.alive && e.rig.root.position.distanceTo(barrel.pos) < 5.8) {
+        this.damageEnemy(e, e.isBoss ? 120 : 200, true, 'BARREL BLAST');
+      }
+    });
+  }
+
   public triggerContextAction() {
     if (this.state.phase !== 'PLAYING' && this.state.phase !== 'HUKUM_OVERDRIVE') return;
     const pPos = this.tigerRig.root.position;
 
-    // 1. Check nearby Sabotage Node
-    const node = this.sabotageNodes.find((n) => !n.done && n.pos.distanceTo(pPos) < 2.8);
+    // 1. Check nearby Sabotage / Chain Reaction Node
+    const node = this.worldData.sabotageNodes.find((n) => !n.done && n.pos.distanceTo(pPos) < 3.0);
     if (node) {
       node.done = true;
       node.beacon.visible = false;
       this.state.sabotageDone += 1;
-      this.state.score += 550;
-      this.state.hukumCharge = Math.min(100, this.state.hukumCharge + 28);
-      soundManager.playExplosion();
-      this.spawnParticles(node.pos.clone().add(new THREE.Vector3(0, 1, 0)), 22, [0xf97316, 0xfacc15, 0xffffff], 8);
-      this.spawnRing(node.pos.clone().add(new THREE.Vector3(0, 0.15, 0)), 0xf97316, 8);
-      this.emitFloat(`${node.label.toUpperCase()} SABOTAGED! +550`, 'gold');
+      this.state.score += 600;
+      this.state.hukumCharge = Math.min(100, this.state.hukumCharge + 30);
+
+      if (node.id === 'act2_coconut') {
+        soundManager.playCoconutKick();
+        soundManager.playRickshawRoll();
+        this.rickshawChain = { active: true, elapsed: 0, fireworksDone: false };
+        this.emitFloat('COCONUT -> RICKSHAW -> FIREWORKS!', 'gold');
+      } else {
+        soundManager.playExplosion();
+        this.spawnParticles(node.pos.clone().add(new THREE.Vector3(0, 1, 0)), 22, [0xf97316, 0xfacc15, 0xffffff], 8);
+        this.spawnRing(node.pos.clone().add(new THREE.Vector3(0, 0.15, 0)), 0xf97316, 8);
+        this.emitFloat(`${node.label.toUpperCase()} SABOTAGED! +600`, 'gold');
+      }
 
       if (!this.twistShown && this.state.sabotageDone >= this.state.sabotageTotal) {
         this.twistShown = true;
-        if (this.onDialogueBeat) this.onDialogueBeat(this.currentSeq.beats.twist, 5500);
-        // Sequence 4: Mathew grounds Escape Jet when both clamps sabotaged!
-        if (this.currentSeq.id === 4 && this.escapeJetGroup) {
-          this.escapeJetGroup.rotation.z = 0.08;
+        if (this.onDialogueBeat) this.onDialogueBeat(this.currentSeq.beats.twist, 6000);
+        if (this.currentSeq.id === 5 && this.worldData.escapeJetGroup) {
+          this.worldData.escapeJetGroup.rotation.z = 0.08;
         }
       }
       this.notifyState(true);
       return;
     }
 
-    // 2. Check Air Assassination or Silent Takedown
+    // 2. Check Air Machete Drop or Silent Behind-Back Takedown
     const candidate = this.findAssassinationTarget();
     if (candidate) {
       const isAir = pPos.y >= candidate.rig.root.position.y + 1.4;
+      this.state.assassinations += 1;
+      this.tigerActionMode = 'slash3';
+      this.tigerActionTimer = 0.36;
+
       if (isAir) {
-        // Leap directly onto target!
         this.leapTarget = candidate.rig.root.position.clone();
-        this.state.assassinations += 1;
         this.hitStopTimer = 0.08;
-        this.cameraShake = 0.35;
+        this.cameraShake = 0.4;
         soundManager.playHeadshotCritical();
-        this.damageEnemy(candidate, candidate.isBoss ? 145 : 999, true, 'AIR ASSASSINATION');
-        this.spawnRing(candidate.rig.root.position.clone().add(new THREE.Vector3(0, 0.15, 0)), 0xfacc15, 6);
+        this.damageEnemy(candidate, candidate.isBoss ? 155 : 999, true, 'AIR MACHETE DROP');
+        this.spawnRing(candidate.rig.root.position.clone().add(new THREE.Vector3(0, 0.15, 0)), 0xfacc15, 7);
       } else {
-        this.state.assassinations += 1;
         this.hitStopTimer = 0.06;
         soundManager.playSpecsClink();
-        this.damageEnemy(candidate, candidate.isBoss ? 120 : 999, true, 'SILENT TAKEDOWN');
+        this.damageEnemy(candidate, candidate.isBoss ? 125 : 999, true, 'SILENT TAKEDOWN');
       }
       this.notifyState(true);
     }
@@ -1179,41 +1155,22 @@ export class JailerCreedEngine3D {
   public triggerCounterParry() {
     if (this.state.phase !== 'PLAYING' && this.state.phase !== 'HUKUM_OVERDRIVE') return;
     const pPos = this.tigerRig.root.position;
-    const attacker = this.enemies.find((e) => e.alive && e.windupTimer > 0 && e.rig.root.position.distanceTo(pPos) < 3.4);
+    const attacker = this.enemies.find((e) => e.alive && e.windupTimer > 0 && e.rig.root.position.distanceTo(pPos) < 3.6);
     if (attacker) {
       attacker.windupTimer = 0;
       if (attacker.windupRing) (attacker.windupRing.material as THREE.MeshBasicMaterial).opacity = 0;
       attacker.attackCooldown = 2.4;
       this.state.parries += 1;
       this.hitStopTimer = 0.08;
-      this.cameraShake = 0.25;
+      this.cameraShake = 0.3;
+      this.tigerActionMode = 'slash2';
+      this.tigerActionTimer = 0.32;
       soundManager.playSpecsClink();
       soundManager.playHeadshotCritical();
-      this.damageEnemy(attacker, attacker.isBoss ? 90 : 120, false, 'COUNTER PARRY');
+      this.damageEnemy(attacker, attacker.isBoss ? 95 : 130, false, 'COUNTER PARRY');
       this.notifyState(true);
     } else {
-      // Quick melee strike fallback when pressed near enemy
       this.performMeleeStrike();
-    }
-  }
-
-  public triggerWhistle() {
-    if (this.state.phase !== 'PLAYING' && this.state.phase !== 'HUKUM_OVERDRIVE') return;
-    soundManager.playTempleBell();
-    const pPos = this.tigerRig.root.position.clone();
-    this.spawnRing(pPos.clone().add(new THREE.Vector3(0, 0.15, 0)), 0xfacc15, 11);
-
-    // Lure closest non-combat guard
-    const nearest = this.enemies
-      .filter((e) => e.alive && !e.alerted && e.rig.root.position.distanceTo(pPos) < 14)
-      .sort((a, b) => a.rig.root.position.distanceTo(pPos) - b.rig.root.position.distanceTo(pPos))[0];
-
-    if (nearest) {
-      nearest.lurePos = pPos;
-      nearest.lureTimer = 6.0;
-      this.emitFloat('GUARD LURED TO WHISTLE', 'emerald');
-    } else {
-      this.emitFloat('ACOUSTIC WHISTLE', 'gold');
     }
   }
 
@@ -1227,22 +1184,30 @@ export class JailerCreedEngine3D {
 
     this.state.hukumCharge = 0;
     this.state.phase = 'HUKUM_OVERDRIVE';
-    this.hukumTimer = 5.0;
-    this.cameraShake = 0.4;
+    this.hukumTimer = 5.4;
+    this.specsFlipTimer = 1.15;
+    this.state.letterboxActive = true;
+    this.state.cinemaBanner = {
+      supertitle: '360° SPECTACLE FLIP',
+      headline: 'TIGER KA HUKUM',
+      quote: this.currentSeq.beats.hukum.tanglish,
+      portraitKey: 'tiger'
+    };
+    this.cameraShake = 0.45;
+    this.bloomPass.strength = 0.72;
     soundManager.playSpecsShakeHit(2);
     soundManager.playSpectacleFlipBassDrop();
-    this.emitFloat('HUKUM OVERDRIVE!', 'gold');
+    this.emitFloat('360° SPECTACLE FLIP!', 'gold');
 
     if (this.onDialogueBeat) this.onDialogueBeat(this.currentSeq.beats.hukum, 4500);
 
-    // Synchronized sniper volley strikes up to 2 enemies!
     const targets = this.enemies.filter((e) => e.alive).slice(0, 2);
     soundManager.playSniperVolley(Math.max(1, targets.length));
     targets.forEach((e) => {
       const origin = e.rig.root.position.clone().add(new THREE.Vector3(-12, 20, -10));
       const hitPt = e.rig.root.position.clone().add(new THREE.Vector3(0, 1.5, 0));
-      this.spawnBeam(origin, hitPt, 0xef4444, 700);
-      this.damageEnemy(e, e.isBoss ? 110 : 999, true, 'HUKUM LOCK');
+      this.spawnBeam(origin, hitPt, 0xef4444, 850);
+      this.damageEnemy(e, e.isBoss ? 115 : 999, true, 'HUKUM SNIPER LOCK');
     });
     this.notifyState(true);
   }
@@ -1255,24 +1220,71 @@ export class JailerCreedEngine3D {
       return;
     }
 
-    this.state.allyCooldownSec = 18;
+    this.state.allyCooldownSec = 20;
     this.state.allyReady = false;
+    this.state.phase = 'CAMEO_CUTSCENE';
+    this.cutsceneTimer = 1.9;
+    this.state.letterboxActive = true;
     soundManager.playCameoSummon();
-    this.cameraShake = 0.45;
-    this.emitFloat(`${this.currentSeq.allyName.toUpperCase()} DEPLOYED!`, 'cyan');
+    this.cameraShake = 0.5;
+
+    if (this.activeCameoAlly) {
+      this.scene.remove(this.activeCameoAlly.root);
+      this.activeCameoAlly = null;
+    }
+
+    if (this.currentSeq.id === 4) {
+      // Physical Narasimha (Shiva Rajkumar) enters Goa Villa!
+      const nara = createAllyCharacter('narasimha');
+      nara.root.position.set(-4.0, 0, 14.0);
+      nara.root.rotation.y = Math.PI;
+      this.scene.add(nara.root);
+      this.activeCameoAlly = nara;
+      this.activeCameoTimer = 11;
+      this.state.composure = Math.min(100, this.state.composure + 30);
+      this.state.cinemaBanner = {
+        supertitle: 'CAMEO ENTRY // SHIVA RAJKUMAR',
+        headline: 'NARASIMHA STORMS THE VILLA',
+        quote: this.currentSeq.beats.hukum.tanglish,
+        portraitKey: 'narasimha'
+      };
+      this.spawnRing(new THREE.Vector3(-4.0, 0.2, 6.0), 0x38bdf8, 16);
+    } else {
+      // Physical Mathew (Mohanlal) + Vintage Black Sedan drifts onto Dabolim Runway!
+      if (this.worldData.cameoVehicleGroup) {
+        this.worldData.cameoVehicleGroup.visible = true;
+        this.worldData.cameoVehicleGroup.position.set(-16, 0, 5.5);
+      }
+      const mathew = createAllyCharacter('mathew');
+      mathew.root.position.set(-4.5, 0, 5.2);
+      mathew.root.rotation.y = Math.PI * 0.85;
+      this.scene.add(mathew.root);
+      this.activeCameoAlly = mathew;
+      this.activeCameoTimer = 11;
+      this.state.cinemaBanner = {
+        supertitle: 'CAMEO ENTRY // MOHANLAL',
+        headline: 'MATHEW INTERCEPTS THE RUNWAY',
+        quote: this.currentSeq.beats.intro.tanglish,
+        portraitKey: 'mathew'
+      };
+      this.spawnRing(mathew.root.position.clone().add(new THREE.Vector3(0, 0.2, 0)), 0xf59e0b, 16);
+    }
 
     const pPos = this.tigerRig.root.position;
-    this.spawnRing(pPos.clone().add(new THREE.Vector3(0, 0.2, 0)), 0x38bdf8, 16);
-
     const targets = this.enemies
       .filter((e) => e.alive)
       .sort((a, b) => a.rig.root.position.distanceTo(pPos) - b.rig.root.position.distanceTo(pPos))
       .slice(0, 3);
-    targets.forEach((e) => this.damageEnemy(e, e.isBoss ? 85 : 150, false, 'ALLY STRIKE'));
+    targets.forEach((e) => {
+      this.spawnBeam(
+        new THREE.Vector3(-4, 2.2, 5.5),
+        e.rig.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)),
+        0x38bdf8,
+        750
+      );
+      this.damageEnemy(e, e.isBoss ? 90 : 180, true, 'CAMEO STRIKE');
+    });
 
-    if (this.currentSeq.id === 3) {
-      this.state.composure = Math.min(100, this.state.composure + 30);
-    }
     this.notifyState(true);
   }
 
@@ -1280,7 +1292,7 @@ export class JailerCreedEngine3D {
     if (this.state.phase !== 'PLAYING' && this.state.phase !== 'HUKUM_OVERDRIVE') return;
     if (!this.state.aiming) {
       const nearby = this.enemies.find(
-        (e) => e.alive && e.rig.root.position.distanceTo(this.tigerRig.root.position) < 2.8
+        (e) => e.alive && e.rig.root.position.distanceTo(this.tigerRig.root.position) < 3.1
       );
       if (nearby) {
         this.performMeleeStrike();
@@ -1292,17 +1304,31 @@ export class JailerCreedEngine3D {
 
   private performMeleeStrike() {
     if (this.meleeCooldown > 0) return;
-    this.meleeCooldown = 0.45;
+    const now = performance.now();
+    this.comboStep = now - this.lastSwingTime < 1100 ? (this.comboStep + 1) % 3 : 0;
+    this.lastSwingTime = now;
+    this.meleeCooldown = 0.36;
+
+    const anims: CharacterAnimMode[] = ['slash1', 'slash2', 'slash3'];
+    this.tigerActionMode = anims[this.comboStep];
+    this.tigerActionTimer = 0.34;
+
     const pPos = this.tigerRig.root.position;
     const victim = this.enemies
-      .filter((e) => e.alive && e.rig.root.position.distanceTo(pPos) < 3.0)
+      .filter((e) => e.alive && e.rig.root.position.distanceTo(pPos) < 3.2)
       .sort((a, b) => a.rig.root.position.distanceTo(pPos) - b.rig.root.position.distanceTo(pPos))[0];
 
     soundManager.playCoconutKick();
     if (victim) {
-      this.hitStopTimer = 0.04;
-      const dmg = this.state.phase === 'HUKUM_OVERDRIVE' ? 95 : 55;
-      this.damageEnemy(victim, dmg, false, 'STRIKE');
+      this.hitStopTimer = this.comboStep === 2 ? 0.065 : 0.035;
+      const baseDmg = this.comboStep === 2 ? 78 : 52;
+      const dmg = this.state.phase === 'HUKUM_OVERDRIVE' ? Math.round(baseDmg * 1.45) : baseDmg;
+      this.damageEnemy(
+        victim,
+        dmg,
+        this.comboStep === 2,
+        this.comboStep === 2 ? 'ARUVAL FINISHER' : 'ARUVAL SLASH'
+      );
     }
   }
 
@@ -1311,21 +1337,24 @@ export class JailerCreedEngine3D {
     this.state.shotsFired += 1;
     soundManager.playSniperShot();
 
-    // Act 1 Viji LOS penalty for open gunfire
     if (this.currentSeq.stealthViji && this.isTigerInVijiLOS()) {
       this.state.vijiSuspicion = Math.min(100, this.state.vijiSuspicion + 38);
-      this.emitFloat('SHOT NEAR VIJI!', 'crimson');
+      this.emitFloat('GUNFIRE IN FRONT OF VIJI!', 'crimson');
       if (this.state.vijiSuspicion >= 100) {
-        this.failMission('Viji spotted you firing openly in the market square!');
+        this.failMission('Viji caught you firing a gun right inside Mylapore Bazaar!');
         return;
       }
     }
 
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+
     const targets: THREE.Object3D[] = [];
     this.enemies.forEach((e) => {
       if (e.alive) targets.push(e.headHitbox, e.bodyHitbox);
+    });
+    this.worldData.barrels.forEach((b) => {
+      if (!b.exploded) targets.push(b.mesh);
     });
 
     const hits = raycaster.intersectObjects(targets, false);
@@ -1337,6 +1366,13 @@ export class JailerCreedEngine3D {
       this.spawnBeam(muzzle, hit.point, 0xfacc15, 110);
       this.spawnParticles(hit.point, 10, [0xfacc15, 0xf97316, 0xffffff], 6);
 
+      const hitBarrel = this.worldData.barrels.find((b) => !b.exploded && b.mesh === hit.object);
+      if (hitBarrel) {
+        this.detonateBarrel(hitBarrel);
+        this.notifyState(true);
+        return;
+      }
+
       const { hitType, enemyId } = hit.object.userData;
       const enemy = this.enemies.find((e) => e.id === enemyId && e.alive);
       if (enemy) {
@@ -1346,7 +1382,7 @@ export class JailerCreedEngine3D {
           soundManager.playHeadshotCritical();
           this.damageEnemy(enemy, Math.round((enemy.isBoss ? 95 : 160) * mult), true, 'HEADSHOT CRITICAL');
         } else {
-          this.damageEnemy(enemy, Math.round((this.state.aiming ? 65 : 48) * mult), false, 'HIT');
+          this.damageEnemy(enemy, Math.round((this.state.aiming ? 68 : 48) * mult), false, 'HIT');
         }
       }
     } else {
@@ -1374,60 +1410,65 @@ export class JailerCreedEngine3D {
         enemy.laserLine = undefined;
       }
       if (enemy.windupRing) enemy.windupRing.visible = false;
-      enemy.ragdollVel.set((Math.random() - 0.5) * 7, 8 + Math.random() * 4, (Math.random() - 0.5) * 7);
-      enemy.ragdollRot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      if (enemy.visionCone) enemy.visionCone.visible = false;
 
-      const pts = (enemy.isBoss ? 1500 : isCrit ? 600 : 300) * (this.state.phase === 'HUKUM_OVERDRIVE' ? 2 : 1);
+      const pts = enemy.isBoss ? 1200 : isCrit ? 350 : 200;
       this.state.score += pts;
-      this.state.hukumCharge = Math.min(100, this.state.hukumCharge + (isCrit ? 32 : 20));
+      this.state.hukumCharge = Math.min(100, this.state.hukumCharge + (enemy.isBoss ? 40 : 26));
+      this.state.aliveEnemies = this.enemies.filter((e) => e.alive).length;
+
+      const away = enemy.rig.root.position.clone().sub(this.tigerRig.root.position).setY(0).normalize();
+      enemy.ragdollVel.set(away.x * 6, 4.8, away.z * 6);
+      enemy.ragdollRot.set((Math.random() - 0.5) * 8, 0, (Math.random() - 0.5) * 8);
+
+      this.spawnParticles(enemy.rig.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), 14, [0xfacc15, 0xf97316, 0xef4444], 7);
       this.emitFloat(`${label} +${pts}`, isCrit ? 'gold' : 'emerald');
-      this.checkCompletion();
+
+      // Check victory & trigger signature Rajini Collar-Flick finish!
+      const bossAlive = this.enemies.some((e) => e.alive && e.isBoss);
+      if (this.state.aliveEnemies === 0 || (enemy.isBoss && !bossAlive && this.state.aliveEnemies <= 1)) {
+        this.enemies.forEach((rem) => {
+          if (rem.alive) {
+            rem.alive = false;
+            rem.ragdollVel.set(0, 4, 0);
+            if (rem.laserLine) this.scene.remove(rem.laserLine);
+          }
+        });
+        this.state.aliveEnemies = 0;
+        this.tigerActionMode = 'collar_flick';
+        this.tigerActionTimer = 1.25;
+        this.completeMission();
+      }
     } else {
-      this.state.score += 100;
-      this.state.hukumCharge = Math.min(100, this.state.hukumCharge + 10);
-      this.emitFloat(`${label} (${enemy.hp} HP)`, 'cyan');
+      const pts = isCrit ? 90 : 40;
+      this.state.score += pts;
+      this.state.hukumCharge = Math.min(100, this.state.hukumCharge + 8);
+      this.emitFloat(enemy.isBoss ? `${label} (${this.state.bossHp}%)` : `${label} +${pts}`, isCrit ? 'gold' : 'cyan');
     }
   }
 
-  private checkCompletion() {
-    const alive = this.enemies.filter((e) => e.alive).length;
-    this.state.aliveEnemies = alive;
-
-    if (!this.twistShown && this.currentSeq.id === 1 && alive <= 1) {
-      this.twistShown = true;
-      if (this.onDialogueBeat) this.onDialogueBeat(this.currentSeq.beats.twist, 5500);
-    }
-
-    if (alive === 0) {
-      this.winMission();
-    }
-  }
-
-  private winMission() {
-    if (this.state.phase === 'VICTORY' || this.state.phase === 'FAILED') return;
+  private completeMission() {
+    if (this.state.phase === 'VICTORY' || this.state.phase === 'BUSTED') return;
     this.state.phase = 'VICTORY';
-    this.state.aiming = false;
+    this.state.letterboxActive = false;
+    this.state.cinemaBanner = null;
     if (document.pointerLockElement === this.renderer.domElement) {
-      document.exitPointerLock?.();
+      document.exitPointerLock();
     }
+    soundManager.playJailerThemeVictory();
+    if (this.onDialogueBeat) this.onDialogueBeat(this.currentSeq.beats.victory, 6500);
 
     const clearTimeMs = Date.now() - this.startTimeMs;
     const accuracy = this.state.shotsFired > 0 ? Math.round((this.state.shotsHit / this.state.shotsFired) * 100) : 100;
-    this.state.score += 1200 + Math.round(this.state.composure * 12) + this.state.assassinations * 200;
-
-    let stars = 1;
-    if (this.state.composure >= 60 && clearTimeMs <= this.currentSeq.parTimeMs * 1.35) stars = 2;
-    if (this.state.composure >= 75 && clearTimeMs <= this.currentSeq.parTimeMs) stars = 3;
-
-    soundManager.playJailerThemeVictory();
-    if (this.onDialogueBeat) this.onDialogueBeat(this.currentSeq.beats.victory, 6500);
+    const stars = clearTimeMs <= this.currentSeq.parTimeMs && this.state.composure >= 60 ? 3 : clearTimeMs <= this.currentSeq.parTimeMs * 1.45 ? 2 : 1;
 
     const tId = window.setTimeout(() => {
       if (this.onMissionEnd) {
         this.onMissionEnd({
           actId: this.currentSeq.id,
+          title: this.currentSeq.title,
           victory: true,
-          score: this.state.score,
+          score: this.state.score + Math.round(this.state.composure * 5),
           stars,
           clearTimeMs,
           headshots: this.state.headshots,
@@ -1436,42 +1477,68 @@ export class JailerCreedEngine3D {
           accuracy
         });
       }
-    }, 1800);
+    }, 1150);
     this.activeTimeouts.push(tId);
     this.notifyState(true);
   }
 
   private failMission(reason: string) {
-    if (this.state.phase === 'VICTORY' || this.state.phase === 'FAILED') return;
-    this.state.phase = 'FAILED';
-    this.state.aiming = false;
+    if (this.state.phase === 'VICTORY' || this.state.phase === 'BUSTED') return;
+    this.state.phase = 'BUSTED';
+    this.state.letterboxActive = false;
+    this.state.cinemaBanner = null;
     if (document.pointerLockElement === this.renderer.domElement) {
-      document.exitPointerLock?.();
+      document.exitPointerLock();
     }
     soundManager.playAlert();
     if (this.currentSeq.beats.busted && this.onDialogueBeat) {
       this.onDialogueBeat(this.currentSeq.beats.busted, 5000);
     }
 
+    const clearTimeMs = Date.now() - this.startTimeMs;
     const accuracy = this.state.shotsFired > 0 ? Math.round((this.state.shotsHit / this.state.shotsFired) * 100) : 0;
-    const tId = window.setTimeout(() => {
-      if (this.onMissionEnd) {
-        this.onMissionEnd({
-          actId: this.currentSeq.id,
-          victory: false,
-          score: this.state.score,
-          stars: 0,
-          clearTimeMs: Date.now() - this.startTimeMs,
-          headshots: this.state.headshots,
-          assassinations: this.state.assassinations,
-          parries: this.state.parries,
-          accuracy,
-          reason
-        });
-      }
-    }, 900);
-    this.activeTimeouts.push(tId);
+
+    if (this.onMissionEnd) {
+      this.onMissionEnd({
+        actId: this.currentSeq.id,
+        title: this.currentSeq.title,
+        victory: false,
+        reason,
+        score: this.state.score,
+        stars: 0,
+        clearTimeMs,
+        headshots: this.state.headshots,
+        assassinations: this.state.assassinations,
+        parries: this.state.parries,
+        accuracy
+      });
+    }
     this.notifyState(true);
+  }
+
+  // ==================== STEALTH & RAYCAST LINE-OF-SIGHT ====================
+
+  private hasLineOfSight(fromPos: THREE.Vector3, toPos: THREE.Vector3): boolean {
+    const start = fromPos.clone().add(new THREE.Vector3(0, 1.4, 0));
+    const end = toPos.clone().add(new THREE.Vector3(0, this.state.crouching ? 0.75 : 1.35, 0));
+    const dist = start.distanceTo(end);
+    if (dist < 0.5) return true;
+
+    const dir = end.clone().sub(start).normalize();
+    const ray = new THREE.Ray(start, dir);
+    const hitPt = new THREE.Vector3();
+
+    for (const p of this.worldData.platforms) {
+      if (!p.blocksSight || p.solidHeight < 1.2) continue;
+      const box = new THREE.Box3(
+        new THREE.Vector3(p.minX, 0, p.minZ),
+        new THREE.Vector3(p.maxX, p.topY, p.maxZ)
+      );
+      if (ray.intersectBox(box, hitPt)) {
+        if (hitPt.distanceTo(start) < dist - 0.3) return false;
+      }
+    }
+    return true;
   }
 
   private findAssassinationTarget(): EnemyAgent | null {
@@ -1482,8 +1549,8 @@ export class JailerCreedEngine3D {
     for (const e of this.enemies) {
       if (!e.alive) continue;
       const horiz = Math.hypot(e.rig.root.position.x - pPos.x, e.rig.root.position.z - pPos.z);
-      const isAir = pPos.y >= e.rig.root.position.y + 1.4 && horiz < 5.5;
-      const isGroundSilent = !e.alerted && horiz < 2.8 && Math.abs(pPos.y - e.rig.root.position.y) < 1.2;
+      const isAir = pPos.y >= e.rig.root.position.y + 1.4 && horiz < 5.8;
+      const isGroundSilent = !e.alerted && horiz < 3.0 && Math.abs(pPos.y - e.rig.root.position.y) < 1.2;
       if ((isAir || isGroundSilent) && horiz < bestDist) {
         bestDist = horiz;
         best = e;
@@ -1495,7 +1562,7 @@ export class JailerCreedEngine3D {
   private isHiddenInFoliage(): boolean {
     const pPos = this.tigerRig.root.position;
     if (pPos.y > 0.6) return false;
-    return this.foliage.some((f) => Math.hypot(pPos.x - f.pos.x, pPos.z - f.pos.z) <= f.radius);
+    return this.worldData.foliage.some((f) => Math.hypot(pPos.x - f.pos.x, pPos.z - f.pos.z) <= f.radius);
   }
 
   private isTigerInVijiLOS(): boolean {
@@ -1504,8 +1571,10 @@ export class JailerCreedEngine3D {
     toTiger.y = 0;
     if (toTiger.length() > 11) return false;
     const fwd = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.vijiAngle);
-    return fwd.dot(toTiger.normalize()) > 0.6;
+    return fwd.dot(toTiger.normalize()) > 0.58;
   }
+
+  // ==================== VFX & PARTICLES ====================
 
   private spawnBeam(start: THREE.Vector3, end: THREE.Vector3, colorHex: number, durationMs: number) {
     const line = new THREE.Line(
@@ -1528,7 +1597,7 @@ export class JailerCreedEngine3D {
       this.particles.push({
         mesh,
         vel: new THREE.Vector3((Math.random() - 0.5) * speed, 2 + Math.random() * speed * 0.7, (Math.random() - 0.5) * speed),
-        life: 0.6 + Math.random() * 0.5
+        life: 0.65 + Math.random() * 0.45
       });
     }
   }
@@ -1548,6 +1617,8 @@ export class JailerCreedEngine3D {
     if (this.onFloatingEvent) this.onFloatingEvent(text, tone);
   }
 
+  // ==================== MAIN UPDATE LOOP ====================
+
   private startLoop = () => {
     const tick = () => {
       if (this.isDisposed) return;
@@ -1565,17 +1636,79 @@ export class JailerCreedEngine3D {
       return;
     }
 
+    if (this.state.phase === 'INTRO_WALK') {
+      this.cutsceneTimer -= rawDelta;
+      this.tigerRig.root.position.z = Math.max(11.5, this.tigerRig.root.position.z - rawDelta * 1.8);
+      animateHumanoid(this.tigerRig, 'swagger_walk', rawDelta);
+      this.updateCamera(rawDelta);
+      if (this.cutsceneTimer <= 0) {
+        this.finishIntroWalk();
+      }
+      return;
+    }
+
+    if (this.state.phase === 'CAMEO_CUTSCENE') {
+      this.cutsceneTimer -= rawDelta;
+      if (this.worldData.cameoVehicleGroup && this.worldData.cameoVehicleGroup.visible) {
+        this.worldData.cameoVehicleGroup.position.x = THREE.MathUtils.lerp(
+          this.worldData.cameoVehicleGroup.position.x,
+          -6.2,
+          0.12
+        );
+      }
+      if (this.activeCameoAlly) {
+        if (this.currentSeq.id === 4) {
+          this.activeCameoAlly.root.position.z = Math.max(6.2, this.activeCameoAlly.root.position.z - rawDelta * 4.5);
+        }
+        animateHumanoid(this.activeCameoAlly, 'swagger_walk', rawDelta);
+      }
+      animateHumanoid(this.tigerRig, 'idle', rawDelta);
+      this.updateParticles(rawDelta);
+      this.updateCamera(rawDelta);
+      if (this.cutsceneTimer <= 0) {
+        this.state.phase = 'PLAYING';
+        this.state.letterboxActive = false;
+        this.state.cinemaBanner = null;
+        this.requestLookLock();
+        this.notifyState(true);
+      }
+      return;
+    }
+
     const isPlaying = this.state.phase === 'PLAYING' || this.state.phase === 'HUKUM_OVERDRIVE';
-    const timeScale = this.state.phase === 'HUKUM_OVERDRIVE' ? 0.35 : 1.0;
+    const timeScale = this.state.phase === 'HUKUM_OVERDRIVE' ? 0.34 : 1.0;
     const delta = rawDelta * timeScale;
+
+    if (this.specsFlipTimer > 0) {
+      this.specsFlipTimer -= rawDelta;
+    }
 
     if (this.state.phase === 'HUKUM_OVERDRIVE') {
       this.hukumTimer -= rawDelta;
+      if (this.hukumTimer <= 2.6 && this.state.cinemaBanner) {
+        this.state.cinemaBanner = null;
+      }
       if (this.hukumTimer <= 0) {
         this.state.phase = 'PLAYING';
-        soundManager.setTheme(this.currentSeq.id === 3 ? 'carnival' : 'stealth');
+        this.state.letterboxActive = false;
+        this.state.cinemaBanner = null;
+        this.bloomPass.strength = 0.34;
+        soundManager.setTheme(this.currentSeq.id === 4 ? 'carnival' : 'stealth');
         this.notifyState(true);
       }
+    }
+
+    if (this.activeCameoAlly) {
+      this.activeCameoTimer -= rawDelta;
+      animateHumanoid(this.activeCameoAlly, 'idle', rawDelta);
+      if (this.activeCameoTimer <= 0) {
+        this.scene.remove(this.activeCameoAlly.root);
+        this.activeCameoAlly = null;
+      }
+    }
+
+    if (this.rickshawChain.active) {
+      this.updateRickshawChain(rawDelta);
     }
 
     if (isPlaying) {
@@ -1593,18 +1726,26 @@ export class JailerCreedEngine3D {
       this.updateEnemies(delta);
       this.updateViji(delta);
       this.updateProjectiles(delta);
+      this.updateThrownCigars(rawDelta);
       this.updateContextPrompt();
+    } else if (this.tigerActionTimer > 0) {
+      this.tigerActionTimer -= rawDelta;
+      animateHumanoid(this.tigerRig, this.tigerActionMode, rawDelta);
     }
 
-    // Animate skeletal rigs
-    if (this.tigerRig.mixer) this.tigerRig.mixer.update(rawDelta);
-    this.enemies.forEach((e) => {
-      if (e.rig.mixer && e.alive) e.rig.mixer.update(delta);
-    });
-
-    this.sabotageNodes.forEach((n) => {
+    this.worldData.sabotageNodes.forEach((n) => {
       if (!n.done) n.beacon.rotation.y += rawDelta * 2.4;
     });
+
+    if (this.rainPoints) {
+      const pos = this.rainPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        let y = pos.getY(i) - rawDelta * 18;
+        if (y < 0) y = 20;
+        pos.setY(i, y);
+      }
+      pos.needsUpdate = true;
+    }
 
     this.updateParticles(rawDelta);
     this.updateCamera(rawDelta);
@@ -1615,12 +1756,75 @@ export class JailerCreedEngine3D {
     }
   }
 
+  private updateRickshawChain(delta: number) {
+    this.rickshawChain.elapsed += delta;
+    const rick = this.worldData.rickshawGroup;
+    const fwPos = this.worldData.fireworksCartPos;
+    if (!rick || !fwPos) {
+      this.rickshawChain.active = false;
+      return;
+    }
+    const prog = Math.min(1, this.rickshawChain.elapsed / 1.25);
+    rick.position.lerpVectors(new THREE.Vector3(-2.5, 0, 4.5), fwPos, prog);
+
+    this.enemies.forEach((e) => {
+      if (e.alive && e.rig.root.position.distanceTo(rick.position) < 2.2) {
+        this.damageEnemy(e, 250, true, 'RICKSHAW SMASH');
+      }
+    });
+
+    if (prog >= 1 && !this.rickshawChain.fireworksDone) {
+      this.rickshawChain.fireworksDone = true;
+      this.rickshawChain.active = false;
+      soundManager.playExplosion();
+      this.cameraShake = 0.65;
+      this.spawnParticles(fwPos.clone().add(new THREE.Vector3(0, 1.2, 0)), 44, [0xfacc15, 0xef4444, 0x38bdf8, 0x10b981], 12);
+      this.spawnRing(fwPos.clone().add(new THREE.Vector3(0, 0.2, 0)), 0xfacc15, 18);
+      this.enemies.forEach((e) => {
+        if (e.alive && e.rig.root.position.distanceTo(fwPos) < 6.8) {
+          this.damageEnemy(e, 200, true, 'DIWALI FIREWORKS');
+        }
+      });
+    }
+  }
+
+  private updateThrownCigars(delta: number) {
+    for (let i = this.thrownCigars.length - 1; i >= 0; i--) {
+      const c = this.thrownCigars[i];
+      c.elapsed += delta;
+      const p = Math.min(1, c.elapsed / c.duration);
+      c.mesh.position.lerpVectors(c.start, c.end, p);
+      c.mesh.position.y += Math.sin(p * Math.PI) * 2.2;
+      c.mesh.rotation.x += delta * 14;
+      c.mesh.rotation.z += delta * 10;
+
+      if (p >= 1) {
+        this.scene.remove(c.mesh);
+        this.thrownCigars.splice(i, 1);
+        this.onCigarLanded(c.end);
+      }
+    }
+  }
+
   private updateTigerMovement(delta: number) {
     const pos = this.tigerRig.root.position;
 
-    // Air Assassination Leap interpolation
+    if (this.vaultArc) {
+      this.vaultArc.elapsed += delta;
+      const p = Math.min(1, this.vaultArc.elapsed / this.vaultArc.duration);
+      pos.lerpVectors(this.vaultArc.start, this.vaultArc.end, p);
+      pos.y += Math.sin(p * Math.PI) * 0.9;
+      animateHumanoid(this.tigerRig, 'vault', delta);
+      if (p >= 1) {
+        pos.copy(this.vaultArc.end);
+        this.vaultArc = null;
+      }
+      return;
+    }
+
     if (this.leapTarget) {
       pos.lerp(this.leapTarget, 0.28);
+      animateHumanoid(this.tigerRig, 'slash3', delta);
       if (pos.distanceTo(this.leapTarget) < 0.6) {
         pos.copy(this.leapTarget);
         this.leapTarget = null;
@@ -1628,7 +1832,6 @@ export class JailerCreedEngine3D {
       return;
     }
 
-    // Camera-relative horizontal input vector
     const rawZ = (this.keys.w ? 1 : 0) - (this.keys.s ? 1 : 0) - this.touchVector.z;
     const rawX = (this.keys.d ? 1 : 0) - (this.keys.a ? 1 : 0) + this.touchVector.x;
 
@@ -1642,14 +1845,13 @@ export class JailerCreedEngine3D {
 
     if (isMoving) {
       move.normalize();
-      const speed = this.state.aiming ? 2.8 : this.state.crouching ? 3.4 : 6.8;
+      const speed = this.state.aiming ? 2.8 : this.state.crouching ? 3.5 : 6.4;
       const nextX = THREE.MathUtils.clamp(pos.x + move.x * speed * delta, -16, 16);
       const nextZ = THREE.MathUtils.clamp(pos.z + move.z * speed * delta, -16, 17);
 
-      // Wall collision against platforms taller than Tiger's feet + 0.6m
       let blockX = false;
       let blockZ = false;
-      for (const p of this.platforms) {
+      for (const p of this.worldData.platforms) {
         if (pos.y < p.topY - 0.6) {
           if (nextX >= p.minX - 0.35 && nextX <= p.maxX + 0.35 && pos.z >= p.minZ - 0.35 && pos.z <= p.maxZ + 0.35) blockX = true;
           if (pos.x >= p.minX - 0.35 && pos.x <= p.maxX + 0.35 && nextZ >= p.minZ - 0.35 && nextZ <= p.maxZ + 0.35) blockZ = true;
@@ -1662,25 +1864,33 @@ export class JailerCreedEngine3D {
         ? this.cameraYaw + Math.PI
         : Math.atan2(move.x, move.z);
 
-      this.setRigAnimation(this.tigerRig, this.state.crouching || this.state.aiming ? 'walk' : 'run');
       this.footstepTimer += delta;
-      if (this.footstepTimer > (this.state.crouching ? 0.55 : 0.36)) {
+      if (this.footstepTimer > (this.state.crouching ? 0.55 : 0.38)) {
         this.footstepTimer = 0;
         if (!this.state.crouching) soundManager.playFootstep();
       }
-    } else {
-      if (this.state.aiming) {
-        this.tigerRig.root.rotation.y = this.cameraYaw + Math.PI;
-      }
-      this.setRigAnimation(this.tigerRig, 'idle');
+    } else if (this.state.aiming) {
+      this.tigerRig.root.rotation.y = this.cameraYaw + Math.PI;
     }
 
-    // Crouch scale posture
-    this.tigerRig.root.scale.y = this.state.crouching ? 0.78 : 1.05;
+    // Priority procedural animation selector
+    if (this.specsFlipTimer > 0) {
+      animateHumanoid(this.tigerRig, 'specs_flip', delta, 1 - this.specsFlipTimer / 1.15);
+    } else if (this.tigerActionTimer > 0) {
+      this.tigerActionTimer -= delta;
+      animateHumanoid(this.tigerRig, this.tigerActionMode, delta, 1 - this.tigerActionTimer / 0.36);
+    } else if (this.state.aiming) {
+      animateHumanoid(this.tigerRig, 'aim', delta);
+    } else if (this.state.crouching) {
+      animateHumanoid(this.tigerRig, 'crouch', isMoving ? delta : 0);
+    } else if (isMoving) {
+      animateHumanoid(this.tigerRig, this.state.phase === 'HUKUM_OVERDRIVE' ? 'swagger_walk' : 'run', delta);
+    } else {
+      animateHumanoid(this.tigerRig, 'idle', delta);
+    }
 
-    // Platform support height & vertical gravity
     let supportY = 0;
-    for (const p of this.platforms) {
+    for (const p of this.worldData.platforms) {
       if (pos.x >= p.minX && pos.x <= p.maxX && pos.z >= p.minZ && pos.z <= p.maxZ && pos.y >= p.topY - 0.45) {
         supportY = Math.max(supportY, p.topY);
       }
@@ -1720,9 +1930,13 @@ export class JailerCreedEngine3D {
 
       const toTiger = pPos.clone().sub(e.rig.root.position);
       const horizDist = Math.hypot(toTiger.x, toTiger.z);
-      const canSee = !inBush && horizDist < (this.state.crouching ? 10 : 15) && Math.abs(pPos.y - e.rig.root.position.y) < 3.5;
+      const sightRange = this.state.crouching ? 10 : 15;
+      const canSee =
+        !inBush &&
+        horizDist < sightRange &&
+        Math.abs(pPos.y - e.rig.root.position.y) < 3.6 &&
+        this.hasLineOfSight(e.rig.root.position, pPos);
 
-      // Detection meter buildup
       if (canSee && !this.currentSeq.stealthViji) {
         e.awareness = Math.min(100, e.awareness + 42 * delta);
       } else if (canSee && horizDist < 7) {
@@ -1736,14 +1950,15 @@ export class JailerCreedEngine3D {
 
       if (e.isSniper) {
         e.rig.root.rotation.y = Math.atan2(toTiger.x, toTiger.z);
+        animateHumanoid(e.rig, 'aim', delta);
         if (canSee) {
           sniperThreat = true;
           e.sniperLock += delta / 2.9;
           if (e.laserLine) {
             e.laserLine.visible = true;
             const attr = e.laserLine.geometry.getAttribute('position') as THREE.BufferAttribute;
-            const src = e.rig.root.position.clone().add(new THREE.Vector3(0, 1.5, 0));
-            const dst = pPos.clone().add(new THREE.Vector3(0, 1.2, 0));
+            const src = e.rig.root.position.clone().add(new THREE.Vector3(0, 1.45, 0));
+            const dst = pPos.clone().add(new THREE.Vector3(0, 1.15, 0));
             attr.setXYZ(0, src.x, src.y, src.z);
             attr.setXYZ(1, dst.x, dst.y, dst.z);
             attr.needsUpdate = true;
@@ -1751,7 +1966,7 @@ export class JailerCreedEngine3D {
           }
           if (e.sniperLock >= 1) {
             e.sniperLock = 0;
-            this.fireEnemyBolt(e.rig.root.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 22);
+            this.fireEnemyBolt(e.rig.root.position.clone().add(new THREE.Vector3(0, 1.45, 0)), 22);
           }
         } else {
           e.sniperLock = Math.max(0, e.sniperLock - delta * 0.6);
@@ -1760,15 +1975,13 @@ export class JailerCreedEngine3D {
         continue;
       }
 
-      // Ground & Boss Melee + Ranged Behavior
       if (e.windupTimer > 0) {
         e.windupTimer -= delta;
-        if (e.windupRing) {
-          (e.windupRing.material as THREE.MeshBasicMaterial).opacity = 0.85;
-        }
+        animateHumanoid(e.rig, 'windup', delta);
+        if (e.windupRing) (e.windupRing.material as THREE.MeshBasicMaterial).opacity = 0.85;
         if (e.windupTimer <= 0) {
           if (e.windupRing) (e.windupRing.material as THREE.MeshBasicMaterial).opacity = 0;
-          if (horizDist < 3.0) {
+          if (horizDist < 3.1) {
             const hitDmg = e.isBoss ? 22 : 14;
             this.state.composure = Math.max(0, this.state.composure - hitDmg);
             this.regenTimer = 3.2;
@@ -1785,15 +1998,15 @@ export class JailerCreedEngine3D {
       if (e.alerted && Math.abs(pPos.y - e.rig.root.position.y) < 1.8) {
         const dir = new THREE.Vector3(toTiger.x, 0, toTiger.z).normalize();
         e.rig.root.rotation.y = Math.atan2(dir.x, dir.z);
-        if (horizDist > 2.1) {
-          e.rig.root.position.addScaledVector(dir, e.speed * 1.25 * delta);
-          this.setRigAnimation(e.rig, 'run');
+        if (horizDist > 2.15) {
+          e.rig.root.position.addScaledVector(dir, e.speed * 1.2 * delta);
+          animateHumanoid(e.rig, 'run', delta);
         } else {
-          this.setRigAnimation(e.rig, 'idle');
+          animateHumanoid(e.rig, 'idle', delta);
           e.attackCooldown -= delta;
           if (e.attackCooldown <= 0) {
             e.attackCooldown = 2.0;
-            e.windupTimer = 0.78; // Counter-Parry [F] window!
+            e.windupTimer = 0.82;
           }
         }
       } else if (e.lureTimer > 0 && e.lurePos) {
@@ -1801,11 +2014,11 @@ export class JailerCreedEngine3D {
         const toLure = new THREE.Vector3(e.lurePos.x - e.rig.root.position.x, 0, e.lurePos.z - e.rig.root.position.z);
         if (toLure.length() > 1.2) {
           const dir = toLure.normalize();
-          e.rig.root.position.addScaledVector(dir, e.speed * 0.75 * delta);
+          e.rig.root.position.addScaledVector(dir, e.speed * 0.72 * delta);
           e.rig.root.rotation.y = Math.atan2(dir.x, dir.z);
-          this.setRigAnimation(e.rig, 'walk');
+          animateHumanoid(e.rig, 'swagger_walk', delta);
         } else {
-          this.setRigAnimation(e.rig, 'idle');
+          animateHumanoid(e.rig, 'idle', delta);
         }
       } else if (e.patrolWaypoints.length >= 2) {
         const wp = e.patrolWaypoints[e.wpIdx];
@@ -1814,12 +2027,12 @@ export class JailerCreedEngine3D {
           e.wpIdx = (e.wpIdx + 1) % e.patrolWaypoints.length;
         } else {
           const dir = toWp.normalize();
-          e.rig.root.position.addScaledVector(dir, e.speed * 0.6 * delta);
+          e.rig.root.position.addScaledVector(dir, e.speed * 0.58 * delta);
           e.rig.root.rotation.y = Math.atan2(dir.x, dir.z);
-          this.setRigAnimation(e.rig, 'walk');
+          animateHumanoid(e.rig, 'swagger_walk', delta);
         }
       } else {
-        this.setRigAnimation(e.rig, 'idle');
+        animateHumanoid(e.rig, 'idle', delta);
       }
     }
 
@@ -1875,7 +2088,7 @@ export class JailerCreedEngine3D {
     }
 
     if (this.isTigerInVijiLOS() && !this.isHiddenInFoliage() && this.tigerRig.root.position.y < 1.2) {
-      this.state.vijiSuspicion = Math.min(100, this.state.vijiSuspicion + 8 * delta);
+      this.state.vijiSuspicion = Math.min(100, this.state.vijiSuspicion + 9 * delta);
     } else {
       this.state.vijiSuspicion = Math.max(0, this.state.vijiSuspicion - 10 * delta);
     }
@@ -1886,46 +2099,41 @@ export class JailerCreedEngine3D {
   private updateContextPrompt() {
     const pPos = this.tigerRig.root.position;
 
-    // Priority 1: Counter-Parry [F]
-    const parryTarget = this.enemies.find((e) => e.alive && e.windupTimer > 0 && e.rig.root.position.distanceTo(pPos) < 3.4);
+    const parryTarget = this.enemies.find((e) => e.alive && e.windupTimer > 0 && e.rig.root.position.distanceTo(pPos) < 3.6);
     if (parryTarget) {
       this.state.contextAction = { key: 'F', label: 'COUNTER PARRY!', tone: 'crimson' };
       return;
     }
 
-    // Priority 2: Assassination [E]
     const victim = this.findAssassinationTarget();
     if (victim) {
       const isAir = pPos.y >= victim.rig.root.position.y + 1.4;
       this.state.contextAction = {
         key: 'E',
-        label: isAir ? 'AIR ASSASSINATION' : 'SILENT TAKEDOWN',
+        label: isAir ? 'AIR MACHETE DROP' : 'SILENT TAKEDOWN',
         tone: 'gold'
       };
       return;
     }
 
-    // Priority 3: Sabotage Node [E]
-    const sab = this.sabotageNodes.find((n) => !n.done && n.pos.distanceTo(pPos) < 2.8);
+    const sab = this.worldData.sabotageNodes.find((n) => !n.done && n.pos.distanceTo(pPos) < 3.0);
     if (sab) {
       this.state.contextAction = { key: 'E', label: `SABOTAGE ${sab.label.toUpperCase()}`, tone: 'gold' };
       return;
     }
 
-    // Priority 4: Parkour Climb [SPACE]
-    for (const p of this.platforms) {
-      if (!p.climbable || p.topY <= pPos.y + 0.3 || p.topY > pPos.y + 3.6) continue;
+    for (const p of this.worldData.platforms) {
+      if (!p.climbable || p.topY <= pPos.y + 0.3 || p.topY > pPos.y + 3.8) continue;
       const dx = Math.max(p.minX - pPos.x, 0, pPos.x - p.maxX);
       const dz = Math.max(p.minZ - pPos.z, 0, pPos.z - p.maxZ);
-      if (Math.hypot(dx, dz) < 2.2) {
-        this.state.contextAction = { key: 'SPACE', label: 'CLIMB LEDGE', tone: 'cyan' };
+      if (Math.hypot(dx, dz) < 2.3) {
+        this.state.contextAction = { key: 'SPACE', label: 'PARKOUR VAULT', tone: 'cyan' };
         return;
       }
     }
 
     this.state.contextAction = null;
 
-    // Update target lock reticle if aiming
     if (this.state.aiming) {
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2(0, 0), this.camera);
@@ -1973,47 +2181,114 @@ export class JailerCreedEngine3D {
 
   private updateCamera(delta: number) {
     this.cameraShake = Math.max(0, this.cameraShake - delta * 1.4);
-    const targetFov = this.state.aiming ? 26 : 52;
-    if (Math.abs(this.camera.fov - targetFov) > 0.1) {
-      this.camera.fov += (targetFov - this.camera.fov) * 0.2;
+    const pPos = this.tigerRig.root.position;
+
+    // Dramatic CinemaScope Intro Walk / Spectacle Flip / Cameo Cutscene angles!
+    if (this.state.phase === 'INTRO_WALK') {
+      const desired = new THREE.Vector3(pPos.x + 2.5, pPos.y + 1.5, pPos.z - 4.4);
+      this.camera.position.lerp(desired, 0.12);
+      this.camera.lookAt(pPos.x, pPos.y + 1.45, pPos.z);
+      return;
+    }
+
+    if (this.state.phase === 'CAMEO_CUTSCENE' && this.activeCameoAlly) {
+      const aPos = this.activeCameoAlly.root.position;
+      const desired = new THREE.Vector3(aPos.x + 3.2, aPos.y + 1.8, aPos.z - 4.2);
+      this.camera.position.lerp(desired, 0.14);
+      this.camera.lookAt(aPos.x, aPos.y + 1.4, aPos.z);
+      return;
+    }
+
+    if (this.specsFlipTimer > 0.25) {
+      const yaw = this.tigerRig.root.rotation.y;
+      const closeCam = new THREE.Vector3(
+        pPos.x + Math.sin(yaw) * 2.2 + 0.6,
+        pPos.y + 1.75,
+        pPos.z + Math.cos(yaw) * 2.2
+      );
+      this.camera.position.lerp(closeCam, 0.22);
+      this.camera.lookAt(pPos.x, pPos.y + 1.68, pPos.z);
+      return;
+    }
+
+    const targetFov = this.state.aiming ? 34 : this.state.phase === 'HUKUM_OVERDRIVE' ? 66 : 58;
+    if (Math.abs(this.camera.fov - targetFov) > 0.2) {
+      this.camera.fov += (targetFov - this.camera.fov) * 0.18;
       this.camera.updateProjectionMatrix();
     }
 
-    const pPos = this.tigerRig.root.position;
-    const dist = this.state.aiming ? 2.5 : 6.4;
-    const shoulderOffset = this.state.aiming ? 0.65 : 0.4;
-    const rightX = Math.cos(this.cameraYaw) * shoulderOffset;
-    const rightZ = -Math.sin(this.cameraYaw) * shoulderOffset;
+    const dist = this.state.aiming ? 2.4 : 6.2;
+    const shoulder = this.state.aiming ? 0.72 : 0.4;
+    const headHeight = this.state.crouching ? 1.0 : 1.5;
 
-    const camX = pPos.x + Math.sin(this.cameraYaw) * Math.cos(this.cameraPitch) * dist + rightX;
-    const camY = Math.max(0.8, pPos.y + 1.9 + Math.sin(this.cameraPitch) * dist);
-    const camZ = pPos.z + Math.cos(this.cameraYaw) * Math.cos(this.cameraPitch) * dist + rightZ;
+    const fwdX = -Math.sin(this.cameraYaw);
+    const fwdZ = -Math.cos(this.cameraYaw);
+    const rightX = Math.cos(this.cameraYaw);
+    const rightZ = -Math.sin(this.cameraYaw);
 
-    const shakeX = (Math.random() - 0.5) * this.cameraShake;
-    const shakeY = (Math.random() - 0.5) * this.cameraShake;
+    const horizDist = Math.cos(this.cameraPitch) * dist;
+    const vertDist = Math.sin(this.cameraPitch) * dist;
 
-    this.camera.position.lerp(new THREE.Vector3(camX + shakeX, camY + shakeY, camZ), 0.22);
+    const desiredPos = new THREE.Vector3(
+      pPos.x - fwdX * horizDist + rightX * shoulder,
+      pPos.y + headHeight + vertDist,
+      pPos.z - fwdZ * horizDist + rightZ * shoulder
+    );
 
-    const lookAheadDist = this.state.aiming ? 18 : 6;
+    if (this.cameraShake > 0) {
+      desiredPos.x += (Math.random() - 0.5) * this.cameraShake;
+      desiredPos.y += (Math.random() - 0.5) * this.cameraShake;
+    }
+
+    this.camera.position.lerp(desiredPos, 0.24);
     const lookTarget = new THREE.Vector3(
-      pPos.x - Math.sin(this.cameraYaw) * lookAheadDist + rightX,
-      pPos.y + (this.state.crouching ? 1.05 : 1.55) - Math.sin(this.cameraPitch) * 3.5,
-      pPos.z - Math.cos(this.cameraYaw) * lookAheadDist + rightZ
+      pPos.x + fwdX * 12 + rightX * shoulder * 0.4,
+      pPos.y + headHeight - Math.sin(this.cameraPitch) * 3.5,
+      pPos.z + fwdZ * 12 + rightZ * shoulder * 0.4
     );
     this.camera.lookAt(lookTarget);
   }
 
+  private buildRadarSnapshot(): RadarSnapshot {
+    return {
+      playerX: this.tigerRig.root.position.x,
+      playerZ: this.tigerRig.root.position.z,
+      playerYaw: this.cameraYaw,
+      viji: this.vijiGroup
+        ? { x: this.vijiGroup.position.x, z: this.vijiGroup.position.z, angle: this.vijiAngle }
+        : undefined,
+      enemies: this.enemies
+        .filter((e) => e.alive)
+        .map((e) => ({
+          x: e.rig.root.position.x,
+          z: e.rig.root.position.z,
+          isBoss: e.isBoss,
+          isSniper: e.isSniper,
+          alerted: e.alerted
+        })),
+      objectives: this.worldData.sabotageNodes
+        .filter((n) => !n.done)
+        .map((n) => ({ x: n.pos.x, z: n.pos.z })),
+      barrels: this.worldData.barrels
+        .filter((b) => !b.exploded)
+        .map((b) => ({ x: b.pos.x, z: b.pos.z }))
+    };
+  }
+
   private notifyState(force: boolean) {
-    if (force || performance.now() - this.lastNotifyTime > 120) {
-      this.lastNotifyTime = performance.now();
-      if (this.onStateUpdate) this.onStateUpdate({ ...this.state });
+    const now = performance.now();
+    if (!force && now - this.lastNotifyTime < 95) return;
+    this.lastNotifyTime = now;
+    this.state.radar = this.buildRadarSnapshot();
+    if (this.onStateUpdate) {
+      this.onStateUpdate({ ...this.state });
     }
   }
 
   public destroy() {
     this.isDisposed = true;
     if (this.animId !== null) cancelAnimationFrame(this.animId);
-    this.clearSequenceEntities();
+    this.activeTimeouts.forEach((id) => window.clearTimeout(id));
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -2022,10 +2297,9 @@ export class JailerCreedEngine3D {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
-    if (this.renderer.domElement.parentElement) {
-      this.renderer.domElement.parentElement.removeChild(this.renderer.domElement);
-    }
-    this.composer.dispose();
     this.renderer.dispose();
+    if (this.renderer.domElement.parentNode === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
   }
 }

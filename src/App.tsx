@@ -9,6 +9,7 @@ import { CampaignResultModal } from './components/CampaignResultModal';
 import { CampaignSelectModal } from './components/CampaignSelectModal';
 import { AudioSettingsModal } from './components/AudioSettingsModal';
 import { MobileTouchControls } from './components/MobileTouchControls';
+import { CinemaOverlay } from './components/CinemaOverlay';
 import { GoogleAuthModal } from './components/GoogleAuthModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { ApiClient, UserProfile, LevelProgress } from './api/client';
@@ -48,7 +49,10 @@ const INITIAL_ENGINE_STATE: CreedEngineState = {
   shotsHit: 0,
   allyCooldownSec: 0,
   allyReady: false,
-  sniperThreatActive: false
+  sniperThreatActive: false,
+  letterboxActive: false,
+  cinemaBanner: null,
+  radar: { playerX: 0, playerZ: 14, playerYaw: 0, enemies: [], objectives: [], barrels: [] }
 };
 
 export const App: React.FC = () => {
@@ -67,14 +71,15 @@ export const App: React.FC = () => {
   const [missionSummary, setMissionSummary] = useState<MissionSummary | null>(null);
   const [showActSelect, setShowActSelect] = useState(false);
   const [showAudioSettings, setShowAudioSettings] = useState(false);
+  const [showTitleCard, setShowTitleCard] = useState(false);
 
   const currentSeq = JAILER_SEQUENCES.find((s) => s.id === gameState.seqId) || JAILER_SEQUENCES[0];
 
   useEffect(() => {
     engineRef.current?.setInputBlocked(
-      !profile || showAuthModal || showLeaderboard || showActSelect || showAudioSettings
+      !profile || showAuthModal || showLeaderboard || showActSelect || showAudioSettings || showTitleCard
     );
-  }, [profile, showAuthModal, showLeaderboard, showActSelect, showAudioSettings]);
+  }, [profile, showAuthModal, showLeaderboard, showActSelect, showAudioSettings, showTitleCard]);
 
   useEffect(() => {
     const host = canvasHostRef.current;
@@ -231,8 +236,17 @@ export const App: React.FC = () => {
       return;
     }
     setMissionSummary(null);
-    engineRef.current?.setInputBlocked(false);
-    engineRef.current?.startMission();
+    if (gameState.seqId === 1) {
+      setShowTitleCard(true);
+      window.setTimeout(() => {
+        setShowTitleCard(false);
+        engineRef.current?.setInputBlocked(false);
+        engineRef.current?.startMission();
+      }, 2600);
+    } else {
+      engineRef.current?.setInputBlocked(false);
+      engineRef.current?.startMission();
+    }
   };
 
   const handleRestart = () => {
@@ -256,6 +270,17 @@ export const App: React.FC = () => {
 
       <SniperScopeOverlay state={gameState} />
 
+      <CinemaOverlay
+        letterboxActive={gameState.letterboxActive}
+        banner={gameState.cinemaBanner}
+        showTitleCard={showTitleCard}
+        onSkipTitleCard={() => {
+          setShowTitleCard(false);
+          engineRef.current?.setInputBlocked(false);
+          engineRef.current?.startMission();
+        }}
+      />
+
       <GameHUD
         sequence={currentSeq}
         state={gameState}
@@ -267,7 +292,7 @@ export const App: React.FC = () => {
         onPrimaryAttack={() => engineRef.current?.performPrimaryAttack()}
         onContextAction={() => engineRef.current?.triggerContextAction()}
         onToggleInstinct={() => engineRef.current?.toggleTigerInstinct()}
-        onWhistle={() => engineRef.current?.triggerWhistle()}
+        onWhistle={() => engineRef.current?.triggerCigarToss()}
         onTriggerHukum={() => engineRef.current?.triggerHukumOverdrive()}
         onSummonAlly={() => engineRef.current?.summonAllyCameo()}
         onOpenSequences={() => setShowActSelect(true)}
@@ -277,11 +302,14 @@ export const App: React.FC = () => {
         onRestart={handleRestart}
       />
 
-      {gameState.phase !== 'BRIEFING' && profile && !showAuthModal && (
+      {gameState.phase !== 'BRIEFING' && gameState.phase !== 'INTRO_WALK' && profile && !showAuthModal && (
         <MobileTouchControls
           onMoveVector={(dx, dz) => engineRef.current?.setTouchMoveVector(dx, dz)}
-          onTriggerTrap={() => engineRef.current?.performPrimaryAttack()}
-          onDistract={() => engineRef.current?.triggerWhistle()}
+          onTriggerTrap={() => engineRef.current?.triggerContextAction()}
+          onDistract={() => engineRef.current?.triggerCigarToss()}
+          onParkour={() => engineRef.current?.triggerParkourOrJump()}
+          onCrouch={() => engineRef.current?.toggleCrouch()}
+          onParry={() => engineRef.current?.triggerCounterParry()}
         />
       )}
 

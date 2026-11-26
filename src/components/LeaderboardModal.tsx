@@ -74,7 +74,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
             </div>
           ) : leaders.length === 0 ? (
             <div className="text-center py-12 text-slate-500 text-sm">
-              No entries found yet. Complete Sequence 1 to be the #1 Tiger Operative!
+              No entries found yet. Complete Act 1 to be the #1 Tiger Operative!
             </div>
           ) : (
             leaders.map((entry, idx) => (
@@ -103,7 +103,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
                       {idx === 0 && <Award className="w-3.5 h-3.5 text-yellow-400 inline" />}
                     </div>
                     <div className="text-[10px] text-slate-400">
-                      Sequence {Math.min(4, entry.highest_level_unlocked || 1)} Unlocked
+                      Act {Math.min(5, entry.highest_level_unlocked || 1)} Unlocked
                     </div>
                   </div>
                 </div>

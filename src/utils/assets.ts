@@ -12,4 +12,7 @@ export const PORTRAIT_FILES: Record<string, string> = {
   mathew: 'assets/portraits/mathew.jpg',
   narasimha: 'assets/portraits/narasimha.jpg',
   poster: 'assets/portraits/poster.jpg',
+  dileep: 'assets/portraits/dileep.jpg',
+  bodhi: 'assets/portraits/bodhi.jpg',
+  kantha: 'assets/portraits/kantha.jpg',
 };

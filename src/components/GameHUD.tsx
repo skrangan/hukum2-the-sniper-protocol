@@ -88,7 +88,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             />
             <div className="min-w-0">
               <div className="text-xs sm:text-sm font-black tracking-wider text-amber-400 uppercase font-display truncate">
-                JAILER 2 <span className="text-white">THE CREED</span>
+                JAILER 2 <span className="text-white">SUPERSTAR</span>
               </div>
               <div className="text-[10px] font-mono text-stone-400 truncate">
                 {sequence.seqLabel}: {sequence.title}
@@ -278,7 +278,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       )}
 
       {/* Floating Hit / Kill Feed */}
-      <div className="pointer-events-none fixed top-20 right-4 z-30 flex flex-col items-end space-y-1.5">
+      <div className="pointer-events-none fixed top-20 right-36 z-30 flex flex-col items-end space-y-1.5">
         {floatingEvents.map((ev) => (
           <div
             key={ev.id}
@@ -296,6 +296,62 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
         ))}
       </div>
+
+      {/* Live 2D Tactical Mini-Map Radar (Top Right) */}
+      {(state.phase === 'PLAYING' || state.phase === 'HUKUM_OVERDRIVE') && (
+        <div className="pointer-events-none fixed top-16 right-3 sm:right-5 z-20 flex flex-col items-center">
+          <div className="relative w-28 h-28 rounded-full bg-slate-950/90 border-2 border-amber-500/45 shadow-2xl overflow-hidden">
+            <svg viewBox="-20 -20 40 40" className="w-full h-full">
+              <circle cx="0" cy="0" r="18" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="0.4" />
+              <circle cx="0" cy="0" r="9" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="0.4" />
+              <line x1="-20" y1="0" x2="20" y2="0" stroke="rgba(255,255,255,0.06)" strokeWidth="0.3" />
+              <line x1="0" y1="-20" x2="0" y2="20" stroke="rgba(255,255,255,0.06)" strokeWidth="0.3" />
+
+              {/* Explosive Barrels */}
+              {state.radar.barrels.map((b, i) => (
+                <circle key={`b_${i}`} cx={b.x} cy={b.z} r="0.9" fill="#fb923c" opacity="0.85" />
+              ))}
+
+              {/* Sabotage Objectives */}
+              {state.radar.objectives.map((o, i) => (
+                <rect
+                  key={`o_${i}`}
+                  x={o.x - 1.1}
+                  y={o.z - 1.1}
+                  width="2.2"
+                  height="2.2"
+                  fill="#facc15"
+                  transform={`rotate(45 ${o.x} ${o.z})`}
+                />
+              ))}
+
+              {/* Viji Sweep Cone (Act 2) */}
+              {state.radar.viji && (
+                <circle cx={state.radar.viji.x} cy={state.radar.viji.z} r="1.4" fill="#fb7185" />
+              )}
+
+              {/* Enemies & Bosses */}
+              {state.radar.enemies.map((e, i) => (
+                <circle
+                  key={`e_${i}`}
+                  cx={e.x}
+                  cy={e.z}
+                  r={e.isBoss ? 1.9 : e.isSniper ? 1.25 : 1.1}
+                  fill={e.isBoss ? '#ef4444' : e.isSniper ? '#10b981' : e.alerted ? '#f87171' : '#fca5a5'}
+                />
+              ))}
+
+              {/* Tiger Player Heading */}
+              <g transform={`translate(${state.radar.playerX} ${state.radar.playerZ}) rotate(${(-state.radar.playerYaw * 180) / Math.PI})`}>
+                <polygon points="0,-2.1 1.35,1.4 0,0.65 -1.35,1.4" fill="#38bdf8" stroke="#ffffff" strokeWidth="0.35" />
+              </g>
+            </svg>
+          </div>
+          <span className="mt-1 text-[9px] font-mono font-bold uppercase tracking-widest text-amber-300/90 bg-slate-950/85 px-2 py-0.5 rounded-full border border-amber-500/30">
+            RADAR
+          </span>
+        </div>
+      )}
 
       {/* Dialogue Banner */}
       {dialogue && (
@@ -367,9 +423,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           type="button"
           onClick={onWhistle}
           className="flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold bg-stone-900 hover:bg-stone-800 border border-white/10 text-amber-300 transition"
-          title="Whistle Lure [Q]"
+          title="Toss Lit Cigar [Q] (Ignites Fuel Barrels!)"
         >
           <Bell className="w-4 h-4" />
+          <span className="hidden md:inline">[Q] Cigar</span>
         </button>
 
         {sequence.allyName && (
