@@ -1,424 +1,334 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { NavbarAuth } from './components/NavbarAuth';
-import { AuraMeterHUD } from './components/AuraMeterHUD';
-import { DualSubtitleHUD } from './components/DualSubtitleHUD';
-import { ActionDeckHUD } from './components/ActionDeckHUD';
-import { MobileTouchControls } from './components/MobileTouchControls';
-import { VictoryModal } from './components/VictoryModal';
-import { LeaderboardModal } from './components/LeaderboardModal';
-import { LevelSelectModal } from './components/LevelSelectModal';
-import { IntroVideoModal } from './components/IntroVideoModal';
-import { InventoryModal } from './components/InventoryModal';
+import { JAILER_SEQUENCES, DialogueBeat } from './data/campaignData';
+import { JailerCreedEngine3D, CreedEngineState, MissionSummary } from './game/three/JailerCreedEngine3D';
+import { SniperScopeOverlay } from './components/SniperScopeOverlay';
+import { MissionBriefingModal } from './components/MissionBriefingModal';
+import { GameHUD } from './components/GameHUD';
+import { CampaignResultModal } from './components/CampaignResultModal';
+import { CampaignSelectModal } from './components/CampaignSelectModal';
 import { AudioSettingsModal } from './components/AudioSettingsModal';
+import { MobileTouchControls } from './components/MobileTouchControls';
 import { GoogleAuthModal } from './components/GoogleAuthModal';
-import { ThreeGameContainer } from './components/ThreeGameContainer';
-import { ThreeGameManager } from './game/three/ThreeGameManager';
-import { Game3DState } from './game/three/MarketScene3D';
+import { LeaderboardModal } from './components/LeaderboardModal';
 import { ApiClient, UserProfile, LevelProgress } from './api/client';
-import { LEVELS } from './data/levelsConfig';
-import { InventoryItem } from './data/inventoryData';
-import { soundManager } from './game/audio/SoundManager';
+import {
+  OperativeDossier,
+  loadDossier,
+  recordActCompletion,
+  setLastPlayedAct,
+  hydrateDossierFromServer,
+  resetDossier
+} from './utils/dossierStorage';
+
+const INITIAL_ENGINE_STATE: CreedEngineState = {
+  seqId: 1,
+  phase: 'BRIEFING',
+  score: 0,
+  composure: 100,
+  hukumCharge: 35,
+  vijiSuspicion: 0,
+  stealthState: 'UNSEEN',
+  crouching: false,
+  onRooftop: false,
+  tigerInstinct: false,
+  aiming: false,
+  pointerLocked: false,
+  aliveEnemies: 5,
+  totalEnemies: 5,
+  sabotageDone: 0,
+  sabotageTotal: 1,
+  bossHp: 0,
+  contextAction: null,
+  targetLockKind: 'none',
+  headshots: 0,
+  assassinations: 0,
+  parries: 0,
+  shotsFired: 0,
+  shotsHit: 0,
+  allyCooldownSec: 0,
+  allyReady: false,
+  sniperThreatActive: false
+};
 
 export const App: React.FC = () => {
-  const threeGameManagerRef = useRef<ThreeGameManager | null>(null);
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<JailerCreedEngine3D | null>(null);
+  const floatIdRef = useRef(1);
 
-  // User & DB State
+  const [dossier, setDossier] = useState<OperativeDossier>(() => loadDossier());
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [progress, setProgress] = useState<LevelProgress[]>([]);
-  const [currentLevelId, setCurrentLevelId] = useState<number>(1);
-
-  // In-Game 3D Live State
-  const [gameData, setGameData] = useState<Game3DState>({
-    aura: 0,
-    multiplier: 1,
-    composure: 100,
-    vijiSuspicion: 0,
-    hukumMode: false,
-    phase: 'STEALTH',
-    coconutKicked: false,
-    rickshawRolling: false,
-    fireworksExploded: false,
-    sniperStatus: 'STANDBY',
-    aiAlertCount: 0,
-    aliveEnemies: 4
-  });
-
-  // Loadout & Inventory State
-  const [equippedGearId, setEquippedGearId] = useState<string>('sniper_designator');
-  const [equippedCameoId, setEquippedCameoId] = useState<string>('mathew_mercedes');
-  const [equippedAttireId, setEquippedAttireId] = useState<string>('driver_veshti');
-
-  // Modals & Overlays
-  const [activeDialogue, setActiveDialogue] = useState<string | null>('lvl1_intro');
-  const [showVictory, setShowVictory] = useState(false);
-  const [victoryDetails, setVictoryDetails] = useState<any>(null);
-  const [dbSaved, setDbSaved] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(true);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
-  const [showLevelSelect, setShowLevelSelect] = useState(false);
-  const [showInventory, setShowInventory] = useState(false);
+  const [gameState, setGameState] = useState<CreedEngineState>(INITIAL_ENGINE_STATE);
+  const [dialogue, setDialogue] = useState<DialogueBeat | null>(null);
+  const [floatingEvents, setFloatingEvents] = useState<{ id: number; text: string; tone: string }[]>([]);
+  const [missionSummary, setMissionSummary] = useState<MissionSummary | null>(null);
+  const [showActSelect, setShowActSelect] = useState(false);
   const [showAudioSettings, setShowAudioSettings] = useState(false);
-  const [showIntroVideo, setShowIntroVideo] = useState(false);
-  const [showAuthModal, setShowAuthModal] = useState(false);
 
-  const handleLoginSuccess = (newProfile: UserProfile, newProgress?: LevelProgress[]) => {
-    setProfile(newProfile);
-    if (newProgress && newProgress.length > 0) {
-      setProgress(newProgress);
-    }
-    // Restore from last played level or highest unlocked level
-    const restoredLevel = newProfile.last_played_level || newProfile.highest_level_unlocked || 1;
-    const clamped = Math.max(1, Math.min(10, restoredLevel));
-    handleSelectChapter(clamped);
+  const currentSeq = JAILER_SEQUENCES.find((s) => s.id === gameState.seqId) || JAILER_SEQUENCES[0];
+
+  useEffect(() => {
+    engineRef.current?.setInputBlocked(
+      !profile || showAuthModal || showLeaderboard || showActSelect || showAudioSettings
+    );
+  }, [profile, showAuthModal, showLeaderboard, showActSelect, showAudioSettings]);
+
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    if (!host) return;
+
+    const engine = new JailerCreedEngine3D(host);
+    engine.setInputBlocked(true);
+    engineRef.current = engine;
+
+    let cancelled = false;
+    let dialogueTimer: number | null = null;
+
+    engine.onStateUpdate = (nextState) => {
+      setGameState(nextState);
+    };
+
+    engine.onDialogueBeat = (beat, durationMs = 5500) => {
+      setDialogue(beat);
+      if (dialogueTimer) window.clearTimeout(dialogueTimer);
+      dialogueTimer = window.setTimeout(() => {
+        setDialogue(null);
+      }, durationMs);
+    };
+
+    engine.onFloatingEvent = (text, tone = 'gold') => {
+      const id = floatIdRef.current++;
+      setFloatingEvents((prev) => [...prev.slice(-3), { id, text, tone }]);
+      window.setTimeout(() => {
+        setFloatingEvents((prev) => prev.filter((item) => item.id !== id));
+      }, 1700);
+    };
+
+    engine.onMissionEnd = (summary) => {
+      setMissionSummary(summary);
+      if (summary.victory) {
+        confetti({
+          particleCount: 110,
+          spread: 85,
+          origin: { y: 0.58 },
+          colors: ['#facc15', '#ef4444', '#38bdf8', '#ffffff']
+        });
+        const updated = recordActCompletion(
+          summary.actId,
+          summary.score,
+          summary.stars,
+          summary.clearTimeMs,
+          summary.headshots
+        );
+        setDossier(updated);
+
+        if (ApiClient.getToken()) {
+          ApiClient.saveLevelProgress({
+            levelNumber: summary.actId,
+            auraScore: summary.score,
+            starsEarned: summary.stars,
+            clearTimeMs: summary.clearTimeMs,
+            spectacleFlipsUsed: summary.assassinations + summary.parries,
+            cameosUsed: []
+          })
+            .then((res) => {
+              if (cancelled || !res?.profile) return;
+              setProfile(res.profile);
+              setDossier(hydrateDossierFromServer(res.profile, res.progress || []));
+            })
+            .catch(() => {});
+        }
+      }
+    };
+
+    const verifySession = async () => {
+      const token = ApiClient.getToken();
+      if (!token) {
+        engine.loadSequence(1, false);
+        setProfile(null);
+        setShowAuthModal(true);
+        setAuthChecked(true);
+        return;
+      }
+
+      try {
+        const data = await ApiClient.getProfile();
+        if (cancelled) return;
+        const hydrated = hydrateDossierFromServer(data.profile, data.progress);
+        setProfile(data.profile);
+        setDossier(hydrated);
+        const startSeqId = Math.max(
+          1,
+          Math.min(JAILER_SEQUENCES.length, data.profile.last_played_level || hydrated.lastPlayedAct || 1)
+        );
+        engine.loadSequence(startSeqId, false);
+        engine.setInputBlocked(false);
+        setShowAuthModal(false);
+      } catch {
+        if (cancelled) return;
+        ApiClient.clearToken();
+        setProfile(null);
+        setShowAuthModal(true);
+        engine.loadSequence(1, false);
+      } finally {
+        if (!cancelled) setAuthChecked(true);
+      }
+    };
+
+    verifySession();
+
+    return () => {
+      cancelled = true;
+      if (dialogueTimer) window.clearTimeout(dialogueTimer);
+      engine.destroy();
+      engineRef.current = null;
+    };
+  }, []);
+
+  const handleLoginSuccess = (nextProfile: UserProfile, nextProgress: LevelProgress[] = []) => {
+    const hydrated = hydrateDossierFromServer(nextProfile, nextProgress);
+    setProfile(nextProfile);
+    setDossier(hydrated);
+    const startSeqId = Math.max(
+      1,
+      Math.min(JAILER_SEQUENCES.length, nextProfile.last_played_level || hydrated.lastPlayedAct || 1)
+    );
+    setMissionSummary(null);
+    setDialogue(null);
+    engineRef.current?.loadSequence(startSeqId, false);
     setShowAuthModal(false);
-
-    // If player has already played past level 1, skip intro video directly to action
-    if (clamped > 1) {
-      setShowIntroVideo(false);
-    }
+    engineRef.current?.setInputBlocked(false);
   };
 
   const handleSignOut = () => {
     ApiClient.clearToken();
     setProfile(null);
-    setProgress([]);
+    setDossier(resetDossier());
+    setMissionSummary(null);
+    setDialogue(null);
+    engineRef.current?.setInputBlocked(true);
+    engineRef.current?.loadSequence(1, false);
     setShowAuthModal(true);
   };
 
-  const currentLevelConfig = LEVELS.find((l) => l.id === currentLevelId) || LEVELS[0];
-
-  // Keyboard shortcut [I] for Inventory
-  useEffect(() => {
-    const handleGlobalKeys = (e: KeyboardEvent) => {
-      if (e.code === 'KeyI') {
-        setShowInventory((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleGlobalKeys);
-    return () => window.removeEventListener('keydown', handleGlobalKeys);
-  }, []);
-
-  // Initialize or Restore Player from Render PostgreSQL Database
-  useEffect(() => {
-    const initPlayer = async () => {
-      try {
-        const token = ApiClient.getToken();
-        if (token) {
-          const data = await ApiClient.getProfile();
-          setProfile(data.profile);
-          setProgress(data.progress || []);
-
-          // Restore from last played level or highest unlocked level
-          const restoredLevel = data.profile.last_played_level || data.profile.highest_level_unlocked || 1;
-          const clampedId = ((restoredLevel - 1) % 10) + 1;
-          setCurrentLevelId(clampedId);
-          if (threeGameManagerRef.current) {
-            threeGameManagerRef.current.loadChapter(clampedId);
-          }
-          const dialogueMap: Record<number, string> = {
-            1: 'lvl1_intro',
-            2: 'lvl2_intro',
-            3: 'lvl3_intro',
-            4: 'lvl4_intro',
-            5: 'lvl5_intro',
-            6: 'lvl6_intro',
-            7: 'lvl7_intro',
-            8: 'lvl8_intro',
-            9: 'lvl9_intro',
-            10: 'lvl10_intro'
-          };
-          setActiveDialogue(dialogueMap[clampedId] || 'lvl1_intro');
-          setShowAuthModal(false);
-
-          // If returning player already advanced, do not pop prologue
-          if (clampedId > 1) {
-            setShowIntroVideo(false);
-          }
-        } else {
-          // Gate the game: User MUST sign up or sign in to enter
-          setProfile(null);
-          setShowAuthModal(true);
-        }
-      } catch (e) {
-        console.warn('Session expired or invalid, requiring authentication:', e);
-        ApiClient.clearToken();
-        setProfile(null);
-        setShowAuthModal(true);
-      }
-    };
-
-    initPlayer();
-  }, []);
-
-  const handleFlipSpecs = () => {
-    if (threeGameManagerRef.current) {
-      threeGameManagerRef.current.triggerSpectacleFlip();
+  const handleSelectSequence = (seqId: number) => {
+    setMissionSummary(null);
+    setDialogue(null);
+    const updated = setLastPlayedAct(seqId);
+    setDossier(updated);
+    if (profile) {
+      ApiClient.setActiveLevel(seqId).catch(() => {});
     }
+    engineRef.current?.loadSequence(seqId, false);
   };
 
-  const handleSniperPing = () => {
-    if (threeGameManagerRef.current) {
-      threeGameManagerRef.current.pingSniperTargets();
+  const handleDeploy = () => {
+    if (!profile) {
+      setShowAuthModal(true);
+      return;
     }
+    setMissionSummary(null);
+    engineRef.current?.setInputBlocked(false);
+    engineRef.current?.startMission();
   };
 
-  const handleTaxiDrift = () => {
-    if (threeGameManagerRef.current) {
-      threeGameManagerRef.current.kickCoconut();
+  const handleRestart = () => {
+    if (!profile) {
+      setShowAuthModal(true);
+      return;
     }
+    setMissionSummary(null);
+    setDialogue(null);
+    engineRef.current?.loadSequence(gameState.seqId, true);
   };
 
-  const handleDistract = () => {
-    if (threeGameManagerRef.current) {
-      threeGameManagerRef.current.triggerDistraction();
-    }
-  };
-
-  const handleCameoSummon = () => {
-    if (threeGameManagerRef.current) {
-      threeGameManagerRef.current.summonCameo(equippedCameoId);
-    }
-  };
-
-  const handleTouchMoveVector = (dx: number, dz: number) => {
-    if (threeGameManagerRef.current) {
-      threeGameManagerRef.current.setTouchMoveVector(dx, dz);
-    }
-  };
-
-  const handleEquipItem = (item: InventoryItem) => {
-    if (item.category === 'GEAR' || item.category === 'HAZARD') {
-      setEquippedGearId(item.id);
-    } else if (item.category === 'CAMEO') {
-      setEquippedCameoId(item.id);
-    } else if (item.category === 'ATTIRE') {
-      setEquippedAttireId(item.id);
-      if (threeGameManagerRef.current) {
-        threeGameManagerRef.current.setTigerAttire(item.id);
-      }
-    }
-  };
-
-  const handleDeployAction = (item: InventoryItem) => {
-    handleEquipItem(item);
-    if (item.id === 'gold_aviators') {
-      handleFlipSpecs();
-    } else if (item.id === 'sniper_designator') {
-      handleSniperPing();
-    } else if (item.id === 'temple_bell_whistle') {
-      handleDistract();
-    } else if (item.id === 'pollachi_coconut' || item.id === 'vimal_taxi') {
-      handleTaxiDrift();
-    } else if (item.category === 'CAMEO') {
-      if (threeGameManagerRef.current) {
-        threeGameManagerRef.current.summonCameo(item.id);
-      }
-    }
-  };
-
-  const handleLevelCompleted = async (summary: any) => {
-    setVictoryDetails(summary);
-    setShowVictory(true);
-    setDbSaved(false);
-
-    confetti({
-      particleCount: 120,
-      spread: 90,
-      origin: { y: 0.6 },
-      colors: ['#facc15', '#ef4444', '#38bdf8', '#ffffff']
-    });
-
-    try {
-      const res = await ApiClient.saveLevelProgress({
-        levelNumber: summary.levelNumber || currentLevelId,
-        auraScore: summary.auraScore,
-        starsEarned: summary.starsEarned || 3,
-        clearTimeMs: summary.clearTimeMs,
-        spectacleFlipsUsed: summary.spectacleFlipsUsed || 1,
-        cameosUsed: summary.cameosUsed || [equippedCameoId]
-      });
-
-      if (res.profile) {
-        setProfile(res.profile);
-      }
-      if (res.progress) {
-        setProgress(res.progress);
-      }
-      setDbSaved(true);
-    } catch (err) {
-      console.error('Failed to sync victory with Render DB:', err);
-    }
-  };
-
-  const handleRetry = () => {
-    setShowVictory(false);
-    if (threeGameManagerRef.current) {
-      threeGameManagerRef.current.retry();
-    }
-  };
-
-  const handleSelectChapter = (id: number) => {
-    const clampedId = ((id - 1) % 10) + 1;
-    setCurrentLevelId(clampedId);
-    setShowVictory(false);
-    if (threeGameManagerRef.current) {
-      threeGameManagerRef.current.loadChapter(clampedId);
-    }
-    // Persist current active level so player always restores from this chapter
-    ApiClient.setActiveLevel(clampedId).catch((err) =>
-      console.warn('Could not sync active chapter to cloud:', err)
-    );
-    const dialogueMap: Record<number, string> = {
-      1: 'lvl1_intro',
-      2: 'lvl2_intro',
-      3: 'lvl3_intro',
-      4: 'lvl4_intro',
-      5: 'lvl5_intro',
-      6: 'lvl6_intro',
-      7: 'lvl7_intro',
-      8: 'lvl8_intro',
-      9: 'lvl9_intro',
-      10: 'lvl10_intro'
-    };
-    setActiveDialogue(dialogueMap[clampedId] || 'lvl1_intro');
-  };
-
-  const handleNextLevel = () => {
-    setShowVictory(false);
-    const nextId = currentLevelId < 10 ? currentLevelId + 1 : 1;
-    handleSelectChapter(nextId);
+  const handleNextSequence = () => {
+    const nextId = gameState.seqId < JAILER_SEQUENCES.length ? gameState.seqId + 1 : 1;
+    handleSelectSequence(nextId);
   };
 
   return (
-    <div className="relative w-screen h-screen bg-slate-950 flex flex-col overflow-hidden font-sans">
-      {/* Top Navigation & Profile Bar */}
-      <NavbarAuth
+    <div className="relative w-screen h-screen bg-slate-950 overflow-hidden font-sans select-none">
+      <div ref={canvasHostRef} className="w-full h-full cursor-crosshair" />
+
+      <SniperScopeOverlay state={gameState} />
+
+      <GameHUD
+        sequence={currentSeq}
+        state={gameState}
         profile={profile}
+        dialogue={dialogue}
+        floatingEvents={floatingEvents}
+        onDismissDialogue={() => setDialogue(null)}
+        onToggleAim={() => engineRef.current?.toggleAim()}
+        onPrimaryAttack={() => engineRef.current?.performPrimaryAttack()}
+        onContextAction={() => engineRef.current?.triggerContextAction()}
+        onToggleInstinct={() => engineRef.current?.toggleTigerInstinct()}
+        onWhistle={() => engineRef.current?.triggerWhistle()}
+        onTriggerHukum={() => engineRef.current?.triggerHukumOverdrive()}
+        onSummonAlly={() => engineRef.current?.summonAllyCameo()}
+        onOpenSequences={() => setShowActSelect(true)}
         onOpenLeaderboard={() => setShowLeaderboard(true)}
-        onOpenLevelSelect={() => setShowLevelSelect(true)}
-        onOpenIntroVideo={() => setShowIntroVideo(true)}
-        onOpenInventory={() => setShowInventory(true)}
-        onOpenAudioSettings={() => setShowAudioSettings(true)}
         onOpenAuth={() => setShowAuthModal(true)}
-        currentLevel={currentLevelId}
+        onOpenAudio={() => setShowAudioSettings(true)}
+        onRestart={handleRestart}
       />
 
-      {/* Main 3D WebGL Three.js Game Arena */}
-      <main className="flex-1 relative flex items-center justify-center p-0 pt-12 sm:pt-14 pb-0">
-        <ThreeGameContainer
-          gameManagerRef={threeGameManagerRef}
-          onStateUpdate={(data) => setGameData(data)}
-          onDialogue={(key) => setActiveDialogue(key)}
-          onVictory={handleLevelCompleted}
-          currentLevel={currentLevelId}
-        />
-
-        {/* Top-Left Aura Meter, Viji LOS / Sniper Discipline & Motive HUD */}
-        <AuraMeterHUD
-          gameData={{
-            aura: gameData.aura,
-            multiplier: gameData.multiplier,
-            composure: Math.round(gameData.composure),
-            vijiSuspicion: Math.round(gameData.vijiSuspicion),
-            hukumMode: gameData.hukumMode,
-            phase: gameData.phase,
-            activeDialogueKey: null,
-            sniperStatus: gameData.sniperStatus,
-            aiAlertCount: gameData.aiAlertCount,
-            aliveEnemies: gameData.aliveEnemies
-          }}
-          levelTitle={currentLevelConfig.titleTanglish}
-          levelSetting={currentLevelConfig.setting}
-          objective={currentLevelConfig.motive}
-        />
-
-        {/* Bottom-Left Virtual Thumbstick / Directional D-Pad for Mobile & Touch */}
+      {gameState.phase !== 'BRIEFING' && profile && !showAuthModal && (
         <MobileTouchControls
-          onMoveVector={handleTouchMoveVector}
-          onTriggerTrap={handleTaxiDrift}
-          onDistract={handleDistract}
+          onMoveVector={(dx, dz) => engineRef.current?.setTouchMoveVector(dx, dz)}
+          onTriggerTrap={() => engineRef.current?.performPrimaryAttack()}
+          onDistract={() => engineRef.current?.triggerWhistle()}
         />
+      )}
 
-        {/* Bottom-Center Dual Subtitle Dialogue Box */}
-        <DualSubtitleHUD
-          dialogueKey={activeDialogue}
-          onDismiss={() => setActiveDialogue(null)}
+      {gameState.phase === 'BRIEFING' && authChecked && profile && !showAuthModal && (
+        <MissionBriefingModal
+          sequence={currentSeq}
+          onDeploy={handleDeploy}
+          onSelectSequence={() => setShowActSelect(true)}
         />
+      )}
 
-        {/* Bottom-Right Spectacle Flip & Tactical Loadout Deck */}
-        <ActionDeckHUD
-          onFlipSpecs={handleFlipSpecs}
-          isHukumMode={gameData.hukumMode}
-          onSniperPing={handleSniperPing}
-          onTaxiDrift={handleTaxiDrift}
-          onDistract={handleDistract}
-          onCameoSummon={handleCameoSummon}
-          onOpenInventory={() => setShowInventory(true)}
-          equippedCameoId={equippedCameoId}
-          currentLevel={currentLevelId}
-          sniperStatus={gameData.sniperStatus}
+      {missionSummary && (
+        <CampaignResultModal
+          summary={missionSummary}
+          hasNextAct={gameState.seqId < JAILER_SEQUENCES.length}
+          onReplay={handleRestart}
+          onNextAct={handleNextSequence}
+          onOpenActs={() => {
+            setMissionSummary(null);
+            setShowActSelect(true);
+          }}
         />
-      </main>
+      )}
 
-      {/* Introduction Video Cutscene Modal */}
-      <IntroVideoModal
-        isOpen={showIntroVideo}
-        onClose={() => setShowIntroVideo(false)}
-        onOpenAuth={() => setShowAuthModal(true)}
-        onStartGame={() => {
-          soundManager.startCinematicBgm('stealth');
-          setShowIntroVideo(false);
-        }}
+      <CampaignSelectModal
+        isOpen={showActSelect}
+        onClose={() => setShowActSelect(false)}
+        currentActId={gameState.seqId}
+        dossier={dossier}
+        onSelectAct={handleSelectSequence}
       />
 
-      {/* Tactical Inventory & Loadout Modal */}
-      <InventoryModal
-        isOpen={showInventory}
-        onClose={() => setShowInventory(false)}
-        equippedGearId={equippedGearId}
-        equippedCameoId={equippedCameoId}
-        equippedAttireId={equippedAttireId}
-        onEquipItem={handleEquipItem}
-        onDeployAction={handleDeployAction}
-      />
-
-      {/* Audio & Soundstage Settings Modal (Distinct Music & SFX Toggles) */}
       <AudioSettingsModal
         isOpen={showAudioSettings}
         onClose={() => setShowAudioSettings(false)}
       />
-
-      {/* Victory Modal */}
-      {showVictory && victoryDetails && (
-        <VictoryModal
-          score={victoryDetails.auraScore}
-          stars={victoryDetails.starsEarned}
-          clearTimeMs={victoryDetails.clearTimeMs}
-          onNextLevel={handleNextLevel}
-          onRetry={handleRetry}
-          dbSaved={dbSaved}
-          isGoogleUser={Boolean(profile && profile.id && (profile.id.startsWith('g_') || (!profile.id.startsWith('guest_') && profile.email && !profile.email.includes('@hukum2.local'))))}
-          onOpenAuth={() => setShowAuthModal(true)}
-        />
-      )}
 
       <LeaderboardModal
         isOpen={showLeaderboard}
         onClose={() => setShowLeaderboard(false)}
       />
 
-      <LevelSelectModal
-        isOpen={showLevelSelect}
-        onClose={() => setShowLevelSelect(false)}
-        onSelectLevel={handleSelectChapter}
-        highestUnlocked={profile?.highest_level_unlocked || 1}
-        progressList={progress}
-      />
-
-      {/* Google OAuth Login & Dossier Authentication Modal */}
       <GoogleAuthModal
-        isOpen={showAuthModal}
-        onClose={() => setShowAuthModal(false)}
+        isOpen={authChecked && (!profile || showAuthModal)}
+        onClose={() => {
+          if (profile) setShowAuthModal(false);
+        }}
         profile={profile}
         onLoginSuccess={handleLoginSuccess}
         onSignOut={handleSignOut}

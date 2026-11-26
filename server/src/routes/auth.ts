@@ -9,6 +9,12 @@ const router = Router();
 const googleClient = new OAuth2Client();
 const JWT_SECRET = process.env.JWT_SECRET || 'tiger_muthuvel_pandian_hukum_secret_key_2026_mass';
 
+function sanitizeProfile(row: any) {
+  if (!row) return row;
+  const { password_hash: _ignored, ...safe } = row;
+  return safe;
+}
+
 // Google OAuth Sign-In Endpoint
 router.post('/google', async (req, res) => {
   try {
@@ -44,21 +50,33 @@ router.post('/google', async (req, res) => {
       return res.status(400).json({ error: 'Incomplete Google profile payload' });
     }
 
-    const userId = `g_${payload.sub}`;
-    const email = payload.email;
+    const cleanEmail = payload.email.trim().toLowerCase();
     const displayName = payload.name || 'Tiger Recruit';
     const avatarUrl = payload.picture || '';
 
-    // Upsert Profile into PostgreSQL
-    await query(`
-      INSERT INTO public.profiles (id, email, display_name, avatar_url, last_login_at)
-      VALUES ($1, $2, $3, $4, NOW())
-      ON CONFLICT (id) DO UPDATE SET
-        email = EXCLUDED.email,
-        display_name = EXCLUDED.display_name,
-        avatar_url = EXCLUDED.avatar_url,
-        last_login_at = NOW();
-    `, [userId, email, displayName, avatarUrl]);
+    // Avoid email unique constraint conflict if an account already exists with this email
+    const existingByEmail = await query('SELECT id FROM public.profiles WHERE LOWER(email) = $1', [cleanEmail]);
+    const userId = existingByEmail.rows[0]?.id || `g_${payload.sub}`;
+
+    if (existingByEmail.rows.length > 0) {
+      await query(`
+        UPDATE public.profiles SET
+          display_name = $1,
+          avatar_url = $2,
+          last_login_at = NOW()
+        WHERE id = $3;
+      `, [displayName, avatarUrl, userId]);
+    } else {
+      await query(`
+        INSERT INTO public.profiles (id, email, display_name, avatar_url, last_login_at)
+        VALUES ($1, $2, $3, $4, NOW())
+        ON CONFLICT (id) DO UPDATE SET
+          email = EXCLUDED.email,
+          display_name = EXCLUDED.display_name,
+          avatar_url = EXCLUDED.avatar_url,
+          last_login_at = NOW();
+      `, [userId, cleanEmail, displayName, avatarUrl]);
+    }
 
     // Ensure player_unlocks record exists
     await query(`
@@ -69,17 +87,22 @@ router.post('/google', async (req, res) => {
 
     // Issue JWT Token
     const sessionToken = jwt.sign(
-      { id: userId, email, displayName, avatarUrl },
+      { id: userId, email: cleanEmail, displayName, avatarUrl },
       JWT_SECRET,
       { expiresIn: '30d' }
     );
 
-    // Fetch complete profile
+    // Fetch complete profile + progress
     const profileRes = await query('SELECT * FROM public.profiles WHERE id = $1', [userId]);
+    const progressRes = await query(
+      'SELECT * FROM public.level_progress WHERE user_id = $1 ORDER BY level_number ASC',
+      [userId]
+    );
 
     return res.json({
       token: sessionToken,
-      profile: profileRes.rows[0]
+      profile: sanitizeProfile(profileRes.rows[0]),
+      progress: progressRes.rows
     });
   } catch (err: any) {
     console.error('Error in /api/auth/google:', err);
@@ -134,7 +157,7 @@ router.post('/register', async (req, res) => {
 
     return res.json({
       token: sessionToken,
-      profile: profileRes.rows[0],
+      profile: sanitizeProfile(profileRes.rows[0]),
       progress: []
     });
   } catch (err: any) {
@@ -168,7 +191,9 @@ router.post('/login', async (req, res) => {
 
     const [salt, expectedHash] = user.password_hash.split(':');
     const computedHash = crypto.scryptSync(password, salt, 64).toString('hex');
-    if (computedHash !== expectedHash) {
+    const expectedBuf = Buffer.from(expectedHash || '', 'hex');
+    const computedBuf = Buffer.from(computedHash, 'hex');
+    if (expectedBuf.length === 0 || expectedBuf.length !== computedBuf.length || !crypto.timingSafeEqual(expectedBuf, computedBuf)) {
       return res.status(401).json({ error: 'Incorrect passcode. Verification failed.' });
     }
 
@@ -187,7 +212,7 @@ router.post('/login', async (req, res) => {
 
     return res.json({
       token: sessionToken,
-      profile: user,
+      profile: sanitizeProfile(user),
       progress: progressRes.rows
     });
   } catch (err: any) {
@@ -228,7 +253,7 @@ router.post('/guest', async (req, res) => {
 
     return res.json({
       token: sessionToken,
-      profile: profileRes.rows[0]
+      profile: sanitizeProfile(profileRes.rows[0])
     });
   } catch (err: any) {
     console.error('Error in /api/auth/guest:', err);
@@ -256,7 +281,7 @@ router.get('/me', authMiddleware, async (req: AuthenticatedRequest, res) => {
     );
 
     return res.json({
-      profile: profileRes.rows[0],
+      profile: sanitizeProfile(profileRes.rows[0]),
       progress: progressRes.rows,
       unlocks: unlocksRes.rows[0] || null
     });

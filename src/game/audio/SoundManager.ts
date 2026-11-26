@@ -681,6 +681,69 @@ class SoundManager {
     osc.stop(t + 0.27);
   }
 
+  // Resonant Brass Temple Bell Distraction Chime (Act 1 Stealth)
+  public playTempleBell() {
+    const dest = this.getSfxDest();
+    if (!dest || !this.ctx) return;
+
+    const t = this.ctx.currentTime;
+    const partials = [528, 1056, 1588, 2120];
+    partials.forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+
+      const amp = 0.28 / (idx + 1);
+      gain.gain.setValueAtTime(amp, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 1.4 - idx * 0.2);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(t);
+      osc.stop(t + 1.45);
+    });
+  }
+
+  // Crisp Metallic Headshot Critical Ring
+  public playHeadshotCritical() {
+    const dest = this.getSfxDest();
+    if (!dest || !this.ctx) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1950, t);
+    osc.frequency.exponentialRampToValueAtTime(2950, t + 0.08);
+    gain.gain.setValueAtTime(0.32, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(t);
+    osc.stop(t + 0.2);
+  }
+
+  // Heavy Incoming Damage Thud
+  public playIncomingHit() {
+    const dest = this.getSfxDest();
+    if (!dest || !this.ctx) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(140, t);
+    osc.frequency.exponentialRampToValueAtTime(42, t + 0.16);
+    gain.gain.setValueAtTime(0.45, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(t);
+    osc.stop(t + 0.19);
+  }
+
   // Authentic Jailer Mass Victory Anthem (Hukum Theme by Anirudh Ravichander)
   public playJailerThemeVictory() {
     if (!this.musicEnabled && !this.sfxEnabled) return;

@@ -18,12 +18,25 @@ const PORT = process.env.PORT || 5001;
 app.use(cors());
 app.use(express.json());
 
+// Redirect old Render domain permanently to kash.sh/hukum2/
+app.use((req, res, next) => {
+  const explicitRedirect = process.env.REDIRECT_TO_URL;
+  if (explicitRedirect) {
+    return res.redirect(301, explicitRedirect);
+  }
+  const host = (req.headers.host || '').toLowerCase();
+  if (host.endsWith('.onrender.com')) {
+    return res.redirect(301, 'https://kash.sh/hukum2/');
+  }
+  next();
+});
+
 // Health Check
 app.get('/api/health', (_req, res) => {
   res.json({
     status: 'online',
-    game: 'HUKUM 2: The Sniper Protocol',
-    database: 'Render PostgreSQL',
+    game: "HUKUM 2: The Jailer's Creed",
+    database: 'Self-Hosted PostgreSQL (kash.sh)',
     timestamp: new Date().toISOString()
   });
 });
@@ -49,11 +62,12 @@ app.get('*', (_req, res, next) => {
   });
 });
 
-app.listen(PORT, () => {
+const HOST = process.env.HOST || '0.0.0.0';
+app.listen(Number(PORT), HOST, () => {
   console.log(`=======================================================`);
-  console.log(`🔥 HUKUM 2: The Sniper Protocol - Server Active 🔥`);
-  console.log(`🌐 Port: ${PORT}`);
-  console.log(`💾 Database: Render PostgreSQL`);
+  console.log(`🔥 HUKUM 2: The Jailer's Creed - API Server Active 🔥`);
+  console.log(`🌐 Bind: ${HOST}:${PORT}`);
+  console.log(`💾 Database: Self-Hosted PostgreSQL (kash.sh)`);
   console.log(`🕶️  "Alapara Kelapparom!"`);
   console.log(`=======================================================`);
 });

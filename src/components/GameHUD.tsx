@@ -1,0 +1,408 @@
+import React from 'react';
+import {
+  Crosshair,
+  Flame,
+  Bell,
+  Zap,
+  Shield,
+  Sliders,
+  Map,
+  RotateCcw,
+  ArrowLeft,
+  Volume2,
+  Eye,
+  Compass,
+  Trophy,
+  ShieldCheck
+} from 'lucide-react';
+import { CreedEngineState } from '../game/three/JailerCreedEngine3D';
+import { SequenceConfig, DialogueBeat } from '../data/campaignData';
+import { UserProfile } from '../api/client';
+import { assetUrl, PORTRAIT_FILES } from '../utils/assets';
+
+interface GameHUDProps {
+  sequence: SequenceConfig;
+  state: CreedEngineState;
+  profile: UserProfile | null;
+  dialogue: DialogueBeat | null;
+  floatingEvents: { id: number; text: string; tone: string }[];
+  onDismissDialogue: () => void;
+  onToggleAim: () => void;
+  onPrimaryAttack: () => void;
+  onContextAction: () => void;
+  onToggleInstinct: () => void;
+  onWhistle: () => void;
+  onTriggerHukum: () => void;
+  onSummonAlly: () => void;
+  onOpenSequences: () => void;
+  onOpenLeaderboard: () => void;
+  onOpenAuth: () => void;
+  onOpenAudio: () => void;
+  onRestart: () => void;
+}
+
+export const GameHUD: React.FC<GameHUDProps> = ({
+  sequence,
+  state,
+  profile,
+  dialogue,
+  floatingEvents,
+  onDismissDialogue,
+  onToggleAim,
+  onPrimaryAttack,
+  onContextAction,
+  onToggleInstinct,
+  onWhistle,
+  onTriggerHukum,
+  onSummonAlly,
+  onOpenSequences,
+  onOpenLeaderboard,
+  onOpenAuth,
+  onOpenAudio,
+  onRestart
+}) => {
+  const portraitSrc = dialogue
+    ? assetUrl(PORTRAIT_FILES[dialogue.portraitKey] || PORTRAIT_FILES.tiger)
+    : assetUrl(PORTRAIT_FILES.tiger);
+
+  const hukumReady = state.hukumCharge >= 100;
+
+  return (
+    <>
+      {/* Top Bar */}
+      <header className="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-3 sm:px-5 py-2.5 bg-slate-950/88 backdrop-blur-xl border-b border-amber-500/25">
+        <div className="flex items-center gap-3 min-w-0">
+          <a
+            href="/"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-stone-200 transition shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">kash.sh</span>
+          </a>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src={assetUrl(PORTRAIT_FILES.poster)}
+              alt="HUKUM 2"
+              className="w-8 h-8 rounded-lg object-cover object-top border border-amber-400/50 hidden sm:block shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-black tracking-wider text-amber-400 uppercase font-display truncate">
+                JAILER 2 <span className="text-white">THE CREED</span>
+              </div>
+              <div className="text-[10px] font-mono text-stone-400 truncate">
+                {sequence.seqLabel}: {sequence.title}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={onOpenSequences}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-bold text-amber-300 transition"
+          >
+            <Map className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Sequences</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenLeaderboard}
+            data-testid="hud-leaderboard-btn"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-bold text-stone-200 transition"
+            title="Global Leaderboard"
+          >
+            <Trophy className="w-3.5 h-3.5 text-amber-400" />
+            <span className="hidden lg:inline">Standings</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenAudio}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-bold text-stone-200 transition"
+          >
+            <Sliders className="w-3.5 h-3.5 text-amber-400" />
+            <span className="hidden md:inline">Audio</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onRestart}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-bold text-stone-200 transition"
+            title="Restart Sequence"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            data-testid="hud-profile-btn"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-500/40 text-xs font-bold text-emerald-300 transition max-w-[140px]"
+            title="Operative Dossier & Sign Out"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="truncate">{profile ? profile.display_name : 'Sign In'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Top-Left Telemetry & Stealth State */}
+      <div className="pointer-events-none absolute top-16 left-3 sm:left-5 z-20 w-64 sm:w-80 space-y-2">
+        <div className="bg-slate-950/88 backdrop-blur-xl border border-white/10 rounded-2xl p-3 shadow-xl space-y-2">
+          <div className="flex items-center justify-between">
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase border ${
+                state.stealthState === 'HIDDEN'
+                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
+                  : state.stealthState === 'COMBAT'
+                  ? 'bg-red-500/25 text-red-300 border-red-400/60'
+                  : state.stealthState === 'SUSPICIOUS'
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
+                  : 'bg-white/10 text-stone-300 border-white/15'
+              }`}
+            >
+              {state.stealthState === 'HIDDEN'
+                ? 'HIDDEN IN FOLIAGE'
+                : state.onRooftop
+                ? `${state.stealthState} · ROOFTOP`
+                : state.stealthState}
+            </span>
+            <span className="text-xs font-mono font-bold text-amber-400">{state.score.toLocaleString()} PTS</span>
+          </div>
+
+          {/* Composure */}
+          <div>
+            <div className="flex justify-between text-[10px] font-mono uppercase mb-0.5">
+              <span className="text-stone-300 font-bold">Synchronization / HP</span>
+              <span className={state.composure < 35 ? 'text-red-400 font-bold' : 'text-emerald-400 font-bold'}>
+                {Math.round(state.composure)}%
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-stone-900 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-200 ${
+                  state.composure < 35 ? 'bg-red-500' : 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                }`}
+                style={{ width: `${state.composure}%` }}
+              />
+            </div>
+          </div>
+
+          {/* HUKUM Overdrive Bar */}
+          <div>
+            <div className="flex justify-between text-[10px] font-mono uppercase mb-0.5">
+              <span className="text-amber-300 font-bold flex items-center gap-1">
+                <Flame className="w-3 h-3" /> HUKUM Overdrive [R]
+              </span>
+              <span className={hukumReady ? 'text-amber-300 font-black animate-pulse' : 'text-stone-400'}>
+                {state.phase === 'HUKUM_OVERDRIVE' ? 'ACTIVE 0.35X' : hukumReady ? 'READY [R]' : `${Math.floor(state.hukumCharge)}%`}
+              </span>
+            </div>
+            <div className="h-1.5 rounded-full bg-stone-900 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-200 ${
+                  hukumReady ? 'bg-gradient-to-r from-amber-400 to-orange-500' : 'bg-amber-600'
+                }`}
+                style={{ width: `${Math.min(100, state.hukumCharge)}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Objectives Summary */}
+          <div className="flex items-center justify-between text-[10px] font-mono text-stone-300 pt-1 border-t border-white/10">
+            <span>Hostiles: <strong className="text-white">{state.aliveEnemies}</strong></span>
+            <span>Sabotage: <strong className="text-amber-300">{state.sabotageDone}/{state.sabotageTotal}</strong></span>
+            <span>Takedowns: <strong className="text-cyan-300">{state.assassinations}</strong></span>
+          </div>
+
+          {/* Boss HP Bar */}
+          {state.bossName && (
+            <div className="pt-1 border-t border-white/10">
+              <div className="flex justify-between text-[10px] font-mono uppercase mb-0.5">
+                <span className="text-red-400 font-bold">{state.bossName}</span>
+                <span className="text-white font-bold">{state.bossHp}%</span>
+              </div>
+              <div className="h-2 rounded-full bg-stone-900 overflow-hidden border border-red-500/30">
+                <div
+                  className="h-full bg-gradient-to-r from-red-600 to-orange-400 transition-all duration-200"
+                  style={{ width: `${state.bossHp}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Sequence 1 Viji Suspicion */}
+          {sequence.stealthViji && (
+            <div>
+              <div className="flex justify-between text-[10px] font-mono uppercase mb-0.5">
+                <span className="text-rose-300 font-bold flex items-center gap-1">
+                  <Eye className="w-3 h-3" /> Viji Suspicion
+                </span>
+                <span className="text-rose-300">{Math.round(state.vijiSuspicion)}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-stone-900 overflow-hidden">
+                <div className="h-full bg-rose-500 transition-all" style={{ width: `${state.vijiSuspicion}%` }} />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Camera Lock Tip */}
+        {state.phase === 'PLAYING' && !state.pointerLocked && (
+          <div className="px-3 py-1 rounded-xl bg-black/70 border border-white/10 text-[10px] font-mono text-stone-300">
+            Click arena or drag mouse to orbit camera · ESC to free cursor
+          </div>
+        )}
+      </div>
+
+      {/* Dynamic Context Action Prompt (Assassin's Creed center-bottom pill) */}
+      {state.contextAction && (
+        <div className="fixed bottom-40 sm:bottom-28 left-1/2 -translate-x-1/2 z-30">
+          <button
+            type="button"
+            onClick={onContextAction}
+            className={`px-4 py-2 rounded-full font-mono text-xs sm:text-sm font-black tracking-wider border-2 shadow-2xl animate-bounce ${
+              state.contextAction.tone === 'crimson'
+                ? 'bg-red-600 border-red-300 text-white'
+                : state.contextAction.tone === 'cyan'
+                ? 'bg-cyan-500 border-cyan-200 text-slate-950'
+                : 'bg-amber-400 border-amber-200 text-slate-950'
+            }`}
+          >
+            [{state.contextAction.key}] {state.contextAction.label}
+          </button>
+        </div>
+      )}
+
+      {/* Floating Hit / Kill Feed */}
+      <div className="pointer-events-none fixed top-20 right-4 z-30 flex flex-col items-end space-y-1.5">
+        {floatingEvents.map((ev) => (
+          <div
+            key={ev.id}
+            className={`px-3 py-1 rounded-full text-xs font-mono font-black shadow-lg border ${
+              ev.tone === 'crimson'
+                ? 'bg-red-950/90 text-red-300 border-red-500/50'
+                : ev.tone === 'emerald'
+                ? 'bg-emerald-950/90 text-emerald-300 border-emerald-500/50'
+                : ev.tone === 'cyan'
+                ? 'bg-sky-950/90 text-sky-300 border-sky-400/50'
+                : 'bg-amber-950/90 text-amber-300 border-amber-400/50'
+            }`}
+          >
+            {ev.text}
+          </div>
+        ))}
+      </div>
+
+      {/* Dialogue Banner */}
+      {dialogue && (
+        <div
+          onClick={onDismissDialogue}
+          className="cursor-pointer fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-xl"
+        >
+          <div className="bg-slate-950/90 backdrop-blur-xl border border-amber-500/40 rounded-2xl p-3 flex items-center gap-3 shadow-2xl">
+            <img
+              src={portraitSrc}
+              alt={dialogue.speaker}
+              className="w-12 h-12 rounded-xl object-cover object-top border border-amber-400/60 shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-widest text-amber-400">
+                <Volume2 className="w-3 h-3 shrink-0" />
+                <span className="truncate">{dialogue.roleTitle}</span>
+              </div>
+              <p className="text-xs sm:text-sm font-bold text-amber-200 leading-snug mt-0.5">
+                &ldquo;{dialogue.tanglish}&rdquo;
+              </p>
+              <p className="text-[11px] text-stone-300 italic leading-snug mt-0.5">
+                &ldquo;{dialogue.english}&rdquo;
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom-Right Action Deck */}
+      <div className="fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-30 flex items-center gap-1.5 bg-slate-950/90 backdrop-blur-xl p-1.5 rounded-2xl border border-white/10 shadow-2xl">
+        <button
+          type="button"
+          onClick={onToggleInstinct}
+          className={`flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold border transition ${
+            state.tigerInstinct
+              ? 'bg-cyan-500 border-cyan-300 text-slate-950'
+              : 'bg-stone-900 hover:bg-stone-800 border-white/10 text-cyan-300'
+          }`}
+          title="Tiger Instinct (Eagle Vision) [V]"
+        >
+          <Compass className="w-4 h-4" />
+          <span className="hidden sm:inline">[V] Instinct</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleAim}
+          className={`flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold border transition ${
+            state.aiming
+              ? 'bg-red-600 border-red-400 text-white'
+              : 'bg-stone-900 hover:bg-stone-800 border-white/10 text-stone-200'
+          }`}
+        >
+          <Crosshair className="w-4 h-4" />
+          <span className="hidden sm:inline">Aim</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onPrimaryAttack}
+          className="flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold bg-stone-900 hover:bg-stone-800 border border-red-500/40 text-red-300 transition"
+        >
+          <Zap className="w-4 h-4" />
+          <span>Strike</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onWhistle}
+          className="flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold bg-stone-900 hover:bg-stone-800 border border-white/10 text-amber-300 transition"
+          title="Whistle Lure [Q]"
+        >
+          <Bell className="w-4 h-4" />
+        </button>
+
+        {sequence.allyName && (
+          <button
+            type="button"
+            onClick={onSummonAlly}
+            disabled={!state.allyReady}
+            className={`flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold border transition ${
+              state.allyReady
+                ? 'bg-sky-600/20 hover:bg-sky-600/35 border-sky-400/50 text-sky-300'
+                : 'bg-stone-900 border-white/5 text-stone-500 cursor-not-allowed'
+            }`}
+          >
+            <Shield className="w-4 h-4" />
+            <span className="hidden md:inline">
+              {state.allyReady ? '[3] Ally' : `${Math.ceil(state.allyCooldownSec)}s`}
+            </span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onTriggerHukum}
+          className={`flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-black uppercase border transition ${
+            hukumReady
+              ? 'bg-gradient-to-r from-amber-500 to-orange-500 border-amber-300 text-slate-950 animate-pulse'
+              : 'bg-stone-900 border-white/10 text-stone-400'
+          }`}
+        >
+          <Flame className="w-4 h-4" />
+          <span>[R]</span>
+        </button>
+      </div>
+    </>
+  );
+};

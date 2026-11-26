@@ -1,6 +1,16 @@
-// Frontend API Client for communicating with the Render-backed Express API
+// Frontend API Client for communicating with Self-Hosted Express + PostgreSQL API
 
-const API_BASE = '/api';
+const API_BASE = `${import.meta.env.BASE_URL}api`;
+
+async function parseJsonSafe(res: Response) {
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(res.ok ? 'Invalid server response' : `Request failed (${res.status})`);
+  }
+}
 
 export interface UserProfile {
   id: string;
@@ -80,7 +90,7 @@ export class ApiClient {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password, displayName })
     });
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) throw new Error(data.error || 'Registration failed');
     this.setToken(data.token);
     return data;
@@ -92,7 +102,7 @@ export class ApiClient {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password })
     });
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) throw new Error(data.error || 'Login failed');
     this.setToken(data.token);
     return data;
@@ -104,7 +114,7 @@ export class ApiClient {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ credential })
     });
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (!res.ok) throw new Error(data.error || 'Google sign-in failed');
     this.setToken(data.token);
     return data;
@@ -117,15 +127,16 @@ export class ApiClient {
       body: JSON.stringify({ levelNumber })
     });
     if (!res.ok) return null;
-    return res.json();
+    return parseJsonSafe(res);
   }
 
   public static async getProfile(): Promise<{ profile: UserProfile; progress: LevelProgress[]; unlocks: PlayerUnlocks }> {
     const res = await fetch(`${API_BASE}/auth/me`, {
       headers: this.getHeaders()
     });
-    if (!res.ok) throw new Error('Failed to fetch profile');
-    return res.json();
+    const data = await parseJsonSafe(res);
+    if (!res.ok) throw new Error(data.error || 'Failed to fetch profile');
+    return data;
   }
 
   public static async saveLevelProgress(payload: {
@@ -141,13 +152,15 @@ export class ApiClient {
       headers: this.getHeaders(),
       body: JSON.stringify(payload)
     });
-    if (!res.ok) throw new Error('Failed to save progress');
-    return res.json();
+    const data = await parseJsonSafe(res);
+    if (!res.ok) throw new Error(data.error || 'Failed to save progress');
+    return data;
   }
 
   public static async getLeaderboard() {
     const res = await fetch(`${API_BASE}/leaderboard`);
-    if (!res.ok) throw new Error('Failed to fetch leaderboard');
-    return res.json();
+    const data = await parseJsonSafe(res);
+    if (!res.ok) throw new Error(data.error || 'Failed to fetch leaderboard');
+    return data;
   }
 }

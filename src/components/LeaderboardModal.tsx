@@ -10,14 +10,17 @@ interface LeaderboardModalProps {
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onClose }) => {
   const [leaders, setLeaders] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchLeaderboard = async () => {
     setLoading(true);
+    setError(null);
     try {
       const data = await ApiClient.getLeaderboard();
       setLeaders(data.leaderboard || []);
-    } catch (e) {
+    } catch (e: any) {
       console.warn('Failed to load leaderboard:', e);
+      setError(e?.message || 'Unable to load standings from PostgreSQL.');
     } finally {
       setLoading(false);
     }
@@ -63,11 +66,15 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
         <div className="flex-1 overflow-y-auto my-4 space-y-2 pr-1">
           {loading ? (
             <div className="text-center py-12 text-slate-400 text-sm">
-              Loading rankings from Render PostgreSQL...
+              Loading rankings from PostgreSQL...
+            </div>
+          ) : error ? (
+            <div className="text-center py-12 text-rose-400 text-sm">
+              {error}
             </div>
           ) : leaders.length === 0 ? (
             <div className="text-center py-12 text-slate-500 text-sm">
-              No entries found yet. Complete Chapter 1 to be the #1 Tiger Recruit!
+              No entries found yet. Complete Sequence 1 to be the #1 Tiger Operative!
             </div>
           ) : (
             leaders.map((entry, idx) => (
@@ -96,7 +103,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
                       {idx === 0 && <Award className="w-3.5 h-3.5 text-yellow-400 inline" />}
                     </div>
                     <div className="text-[10px] text-slate-400">
-                      Level {entry.highest_level_unlocked || 1} Unlocked
+                      Sequence {Math.min(4, entry.highest_level_unlocked || 1)} Unlocked
                     </div>
                   </div>
                 </div>
@@ -115,7 +122,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
         </div>
 
         <div className="pt-3 border-t border-slate-800 text-center text-xs text-slate-400">
-          Rankings are synced in real-time with Render PostgreSQL Database
+          Rankings are synced in real-time with Self-Hosted PostgreSQL
         </div>
       </div>
     </div>

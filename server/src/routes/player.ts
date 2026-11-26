@@ -49,8 +49,8 @@ router.post('/save-level', authMiddleware, async (req: AuthenticatedRequest, res
       JSON.stringify(cameosUsed || [])
     ]);
 
-    // Recalculate total aura score, update last played level, and unlock next level
-    const nextLevel = Math.min(10, levelNumber + 1);
+    // Recalculate total aura score, update last played level, and unlock next level (4 sequences)
+    const nextLevel = Math.min(4, levelNumber + 1);
 
     await query(`
       UPDATE public.profiles
@@ -66,16 +66,20 @@ router.post('/save-level', authMiddleware, async (req: AuthenticatedRequest, res
       WHERE id = $2;
     `, [nextLevel, userId]);
 
-    // Fetch updated user stats
+    // Fetch updated user stats without exposing password_hash
     const updatedProfile = await query('SELECT * FROM public.profiles WHERE id = $1', [userId]);
     const updatedProgress = await query(
       'SELECT * FROM public.level_progress WHERE user_id = $1 ORDER BY level_number ASC',
       [userId]
     );
 
+    const safeProfile = updatedProfile.rows[0]
+      ? (({ password_hash, ...rest }) => rest)(updatedProfile.rows[0])
+      : null;
+
     return res.json({
       success: true,
-      profile: updatedProfile.rows[0],
+      profile: safeProfile,
       progress: updatedProgress.rows
     });
   } catch (err) {
