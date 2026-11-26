@@ -108,6 +108,29 @@ export class ApiClient {
     return data;
   }
 
+  public static async forgotPassword(email: string) {
+    const res = await fetch(`${API_BASE}/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, sourceApp: 'hukum2' })
+    });
+    const data = await parseJsonSafe(res);
+    if (!res.ok) throw new Error(data.error || 'Unable to process reset request');
+    return data;
+  }
+
+  public static async resetPassword(email: string, code: string, newPassword: string) {
+    const res = await fetch(`${API_BASE}/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, code, newPassword, sourceApp: 'hukum2' })
+    });
+    const data = await parseJsonSafe(res);
+    if (!res.ok) throw new Error(data.error || 'Unable to reset passcode');
+    this.setToken(data.token);
+    return data;
+  }
+
   public static async googleLogin(credential: string) {
     const res = await fetch(`${API_BASE}/auth/google`, {
       method: 'POST',

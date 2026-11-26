@@ -65,3 +65,16 @@ CREATE TABLE IF NOT EXISTS public.site_events (
 
 CREATE INDEX IF NOT EXISTS idx_site_events_created ON public.site_events(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_site_events_app ON public.site_events(app, event_type);
+
+CREATE TABLE IF NOT EXISTS public.password_reset_tokens (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id VARCHAR(64) NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  code_preview TEXT,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ,
+  attempts INTEGER DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_reset_tokens_user ON public.password_reset_tokens(user_id, created_at DESC);

@@ -124,7 +124,8 @@ router.get('/summary', async (req, res) => {
       topTickersRes,
       topPathsRes,
       topRefRes,
-      recentUsersRes
+      recentUsersRes,
+      pendingResetsRes
     ] = await Promise.all([
       query(`
         SELECT
@@ -204,6 +205,21 @@ router.get('/summary', async (req, res) => {
         FROM public.profiles
         ORDER BY last_login_at DESC NULLS LAST, created_at DESC
         LIMIT 20
+      `),
+      query(`
+        SELECT
+          t.id,
+          p.display_name,
+          p.email,
+          t.code_preview,
+          t.attempts,
+          t.expires_at,
+          t.created_at
+        FROM public.password_reset_tokens t
+        JOIN public.profiles p ON p.id = t.user_id
+        WHERE t.used_at IS NULL AND t.expires_at > NOW()
+        ORDER BY t.created_at DESC
+        LIMIT 20
       `)
     ]);
 
@@ -228,7 +244,8 @@ router.get('/summary', async (req, res) => {
       topTickers: topTickersRes.rows,
       topPaths: topPathsRes.rows,
       topReferrers: topRefRes.rows,
-      recentUsers: recentUsersRes.rows
+      recentUsers: recentUsersRes.rows,
+      pendingResets: pendingResetsRes.rows
     });
   } catch (err) {
     console.error('Error in /api/analytics/summary:', err);

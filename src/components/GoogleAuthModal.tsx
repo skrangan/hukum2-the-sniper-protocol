@@ -42,12 +42,16 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     clientId && clientId.length > 5 && !clientId.includes('placeholder') && clientId !== 'disabled'
   );
 
-  const [tab, setTab] = useState<'google' | 'login' | 'register'>(
+  const [tab, setTab] = useState<'google' | 'login' | 'register' | 'forgot'>(
     hasConfiguredClientId ? 'google' : 'register'
   );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [resetStage, setResetStage] = useState<'request' | 'verify'>('request');
+  const [resetInfo, setResetInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -131,6 +135,51 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     } catch (err: any) {
       console.error('Registration Error:', err);
       setError(err.message || 'Registration failed. Email may already be in use.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleForgotPasswordRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email) {
+      setError('Please enter your registered operative email.');
+      return;
+    }
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await ApiClient.forgotPassword(email);
+      setResetStage('verify');
+      setResetInfo(res.message || 'Enter the 6-digit reset code and your new passcode.');
+    } catch (err: any) {
+      setError(err.message || 'Unable to process reset request.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email || !resetCode || !newPassword) {
+      setError('Please enter your email, 6-digit code, and new passcode.');
+      return;
+    }
+    if (newPassword.length < 4) {
+      setError('New passcode must be at least 4 characters.');
+      return;
+    }
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await ApiClient.resetPassword(email, resetCode, newPassword);
+      setResetCode('');
+      setNewPassword('');
+      setResetStage('request');
+      setResetInfo(null);
+      handleAuthSuccess(data, `Passcode updated! Welcome back, ${data.profile.display_name}.`);
+    } catch (err: any) {
+      setError(err.message || 'Unable to reset passcode.');
     } finally {
       setLoading(false);
     }
@@ -394,9 +443,24 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-mono uppercase tracking-widest text-stone-400 block mb-1">
-                    Passcode
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[10px] font-mono uppercase tracking-widest text-stone-400 block">
+                      Passcode
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundManager.playUiClick();
+                        setError(null);
+                        setResetInfo(null);
+                        setResetStage('request');
+                        setTab('forgot');
+                      }}
+                      className="text-[10px] font-mono text-amber-400 hover:text-amber-300 underline"
+                    >
+                      Forgot passcode?
+                    </button>
+                  </div>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-stone-500 absolute left-3 top-3" />
                     <input
@@ -417,6 +481,102 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
                 >
                   <span>{loading ? 'Verifying Dossier...' : 'Verify & Enter Game'}</span>
                   <ArrowRight className="w-4 h-4" />
+                </button>
+              </form>
+            )}
+
+            {/* TAB 4: Forgot Passcode */}
+            {tab === 'forgot' && (
+              <form
+                onSubmit={resetStage === 'request' ? handleForgotPasswordRequest : handleResetPasswordSubmit}
+                className="space-y-3 py-1 text-left"
+              >
+                {resetInfo && (
+                  <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 leading-relaxed">
+                    {resetInfo}
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-[10px] font-mono uppercase tracking-widest text-stone-400 block mb-1">
+                    Registered Operative Email
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-stone-500 absolute left-3 top-3" />
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="operative@domain.com"
+                      className="w-full bg-stone-900 border border-stone-700 focus:border-amber-400 rounded-xl py-2.5 pl-9 pr-3 text-xs text-white placeholder-stone-500 outline-none transition"
+                    />
+                  </div>
+                </div>
+
+                {resetStage === 'verify' && (
+                  <>
+                    <div>
+                      <label className="text-[10px] font-mono uppercase tracking-widest text-stone-400 block mb-1">
+                        6-Digit Reset Code
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={resetCode}
+                        onChange={(e) => setResetCode(e.target.value)}
+                        placeholder="123456"
+                        className="w-full bg-stone-900 border border-stone-700 focus:border-amber-400 rounded-xl py-2.5 px-3 text-xs font-mono tracking-widest text-white placeholder-stone-500 outline-none transition"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-mono uppercase tracking-widest text-stone-400 block mb-1">
+                        New Passcode (Min. 4 chars)
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-stone-500 absolute left-3 top-3" />
+                        <input
+                          type="password"
+                          required
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="••••••••"
+                          className="w-full bg-stone-900 border border-stone-700 focus:border-amber-400 rounded-xl py-2.5 pl-9 pr-3 text-xs text-white placeholder-stone-500 outline-none transition"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3 bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 active:scale-95 text-stone-950 font-black rounded-xl shadow-lg transition-all flex items-center justify-center space-x-1.5 text-xs uppercase tracking-wider"
+                >
+                  <span>
+                    {loading
+                      ? 'Processing...'
+                      : resetStage === 'request'
+                      ? 'Request Reset Code'
+                      : 'Reset Passcode & Enter Game'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundManager.playUiClick();
+                    setError(null);
+                    setResetInfo(null);
+                    setResetStage('request');
+                    setTab('login');
+                  }}
+                  className="w-full text-center text-[11px] font-mono text-stone-400 hover:text-amber-300 pt-1"
+                >
+                  ← Back to Sign In
                 </button>
               </form>
             )}

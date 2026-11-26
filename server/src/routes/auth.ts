@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
+import nodemailer from 'nodemailer';
 import { query } from '../db.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
 import { recordSiteEvent } from './analytics.js';
@@ -9,6 +10,37 @@ import { recordSiteEvent } from './analytics.js';
 const router = Router();
 const googleClient = new OAuth2Client();
 const JWT_SECRET = process.env.JWT_SECRET || 'tiger_muthuvel_pandian_hukum_secret_key_2026_mass';
+
+function isSmtpConfigured(): boolean {
+  return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+}
+
+async function sendPasswordResetEmail(toEmail: string, displayName: string, code: string): Promise<boolean> {
+  if (!isSmtpConfigured()) return false;
+  try {
+    const port = Number(process.env.SMTP_PORT || 587);
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port,
+      secure: port === 465,
+      auth: {
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS
+      }
+    });
+    const fromAddr = process.env.SMTP_FROM || process.env.SMTP_USER!;
+    await transporter.sendMail({
+      from: `kash.sh Security <${fromAddr}>`,
+      to: toEmail,
+      subject: 'Your kash.sh Passcode Reset Code',
+      text: `Hi ${displayName || 'Member'},\n\nYour 6-digit kash.sh passcode reset code is: ${code}\n\nThis code expires in 15 minutes. If you did not request a reset, you can safely ignore this message.`
+    });
+    return true;
+  } catch (err) {
+    console.error('SMTP delivery failed; falling back to admin dashboard queue:', err);
+    return false;
+  }
+}
 
 function sanitizeProfile(row: any) {
   if (!row) return row;
@@ -306,6 +338,159 @@ router.get('/me', authMiddleware, async (req: AuthenticatedRequest, res) => {
   } catch (err) {
     console.error('Error in /api/auth/me:', err);
     return res.status(500).json({ error: 'Failed to retrieve profile data' });
+  }
+});
+
+// Request 6-digit password reset code (shared across kash.sh apps)
+router.post('/forgot-password', async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'Please enter a valid registered email address.' });
+    }
+
+    const smtpConfigured = isSmtpConfigured();
+    const userRes = await query(
+      'SELECT id, email, display_name FROM public.profiles WHERE LOWER(email) = $1',
+      [email]
+    );
+
+    if (userRes.rows.length > 0) {
+      const user = userRes.rows[0];
+      const code = String(crypto.randomInt(100000, 1000000));
+      const codeHash = crypto.createHash('sha256').update(`${user.id}:${code}`).digest('hex');
+
+      await query(
+        'UPDATE public.password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL',
+        [user.id]
+      );
+
+      const emailed = await sendPasswordResetEmail(user.email, user.display_name, code);
+      const preview = emailed ? null : code;
+
+      await query(
+        `INSERT INTO public.password_reset_tokens (user_id, code_hash, code_preview, expires_at)
+         VALUES ($1, $2, $3, NOW() + INTERVAL '15 minutes')`,
+        [user.id, codeHash, preview]
+      );
+
+      recordSiteEvent({
+        app: (req.body?.sourceApp as string) || 'hukum2',
+        eventType: 'auth_forgot_password',
+        path: req.headers.referer || '/api/auth/forgot-password',
+        userId: user.id,
+        referrer: (req.headers.referer as string) || null
+      });
+    }
+
+    return res.json({
+      ok: true,
+      delivery: smtpConfigured ? 'email' : 'admin_assisted',
+      message: smtpConfigured
+        ? 'If an account exists for that email, a 6-digit reset code has been sent.'
+        : 'Reset request logged (15m expiry). Enter the 6-digit reset code from the kash.sh admin dashboard (or email if SMTP is enabled).'
+    });
+  } catch (err: any) {
+    console.error('Error in /api/auth/forgot-password:', err);
+    return res.status(500).json({ error: 'Unable to process reset request right now.' });
+  }
+});
+
+// Verify 6-digit code and set new passcode
+router.post('/reset-password', async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'A valid email address is required.' });
+    }
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: 'Enter the 6-digit numeric reset code.' });
+    }
+    if (newPassword.length < 4) {
+      return res.status(400).json({ error: 'New passcode must be at least 4 characters.' });
+    }
+
+    const userRes = await query(
+      'SELECT * FROM public.profiles WHERE LOWER(email) = $1',
+      [email]
+    );
+    if (userRes.rows.length === 0) {
+      return res.status(400).json({ error: 'Invalid email or reset code.' });
+    }
+
+    const user = userRes.rows[0];
+    const tokenRes = await query(
+      `SELECT * FROM public.password_reset_tokens
+       WHERE user_id = $1 AND used_at IS NULL
+       ORDER BY created_at DESC LIMIT 1`,
+      [user.id]
+    );
+
+    if (tokenRes.rows.length === 0) {
+      return res.status(400).json({ error: 'No active reset request found. Request a new code.' });
+    }
+
+    const tok = tokenRes.rows[0];
+    if (new Date(tok.expires_at).getTime() <= Date.now()) {
+      return res.status(400).json({ error: 'Reset code has expired. Please request a new code.' });
+    }
+    if (Number(tok.attempts || 0) >= 5) {
+      return res.status(429).json({ error: 'Too many invalid attempts. Please request a new reset code.' });
+    }
+
+    const expectedBuf = Buffer.from(tok.code_hash || '', 'hex');
+    const computedBuf = crypto.createHash('sha256').update(`${user.id}:${code}`).digest();
+    if (expectedBuf.length === 0 || expectedBuf.length !== computedBuf.length || !crypto.timingSafeEqual(expectedBuf, computedBuf)) {
+      await query('UPDATE public.password_reset_tokens SET attempts = attempts + 1 WHERE id = $1', [tok.id]);
+      return res.status(400).json({ error: 'Incorrect reset code. Please check and try again.' });
+    }
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.scryptSync(newPassword, salt, 64).toString('hex');
+    const storedPassword = `${salt}:${hash}`;
+
+    await query(
+      'UPDATE public.profiles SET password_hash = $1, last_login_at = NOW() WHERE id = $2',
+      [storedPassword, user.id]
+    );
+    await query(
+      'UPDATE public.password_reset_tokens SET used_at = NOW(), code_preview = NULL WHERE id = $1',
+      [tok.id]
+    );
+
+    const updatedRes = await query('SELECT * FROM public.profiles WHERE id = $1', [user.id]);
+    const updatedUser = updatedRes.rows[0];
+
+    const sessionToken = jwt.sign(
+      { id: updatedUser.id, email: updatedUser.email, displayName: updatedUser.display_name, avatarUrl: updatedUser.avatar_url },
+      JWT_SECRET,
+      { expiresIn: '30d' }
+    );
+
+    const progressRes = await query(
+      'SELECT * FROM public.level_progress WHERE user_id = $1 ORDER BY level_number ASC',
+      [updatedUser.id]
+    );
+
+    recordSiteEvent({
+      app: (req.body?.sourceApp as string) || 'hukum2',
+      eventType: 'auth_reset_password',
+      path: req.headers.referer || '/api/auth/reset-password',
+      userId: updatedUser.id,
+      referrer: (req.headers.referer as string) || null
+    });
+
+    return res.json({
+      token: sessionToken,
+      profile: sanitizeProfile(updatedUser),
+      progress: progressRes.rows
+    });
+  } catch (err: any) {
+    console.error('Error in /api/auth/reset-password:', err);
+    return res.status(500).json({ error: 'Failed to reset passcode.' });
   }
 });
 
