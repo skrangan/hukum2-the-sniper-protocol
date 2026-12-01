@@ -254,12 +254,12 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
           </div>
 
           <h4 className="text-lg font-black text-white uppercase tracking-wide">
-            {isAuthenticated ? profile?.display_name : 'AUTHENTICATION REQUIRED'}
+            {isAuthenticated ? profile?.display_name : 'HUMANS ONLY // ANTI-BOT GATE'}
           </h4>
           <p className="text-xs text-amber-200/80 font-dialogue italic">
             {isAuthenticated
               ? `Connected Account: ${profile?.email}`
-              : 'Sign in to access your operative dossier and save your campaign progression.'}
+              : 'Signup is only here to thwart bots & keep it humans-only — this site runs free as an after-work hobby with zero ads and zero donations.'}
           </p>
         </div>
 
