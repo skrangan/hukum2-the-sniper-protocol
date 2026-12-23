@@ -1,0 +1,71 @@
+name: Deploy HUKUM 2 (Frontend + Auth/Analytics API)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-hukum2
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies & build client + server
+        run: |
+          npm ci
+          npm run build
+
+      - name: Package artifacts
+        run: |
+          mkdir -p /tmp/stage/web /tmp/stage/api
+          cp dist/index.html /tmp/stage/web/
+          cp -R dist/assets /tmp/stage/web/
+          cp package.json package-lock.json /tmp/stage/api/
+          cp server/src/schema.sql /tmp/stage/api/schema.sql
+          cp -R dist/server /tmp/stage/api/server
+          tar -C /tmp/stage -czf /tmp/hukum2_deploy.tar.gz .
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${{ secrets.VM_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "${{ secrets.VM_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Upload & deploy to kash-sh-vm
+        run: |
+          scp -o StrictHostKeyChecking=yes /tmp/hukum2_deploy.tar.gz "${{ secrets.VM_USER }}@${{ secrets.VM_HOST }}:/tmp/hukum2_deploy.tar.gz"
+          ssh -o StrictHostKeyChecking=yes "${{ secrets.VM_USER }}@${{ secrets.VM_HOST }}" 'set -e
+            rm -rf /tmp/hukum2_extract && mkdir -p /tmp/hukum2_extract
+            tar -xzf /tmp/hukum2_deploy.tar.gz -C /tmp/hukum2_extract
+            rm -rf /var/www/kash.sh/hukum2/assets && mkdir -p /var/www/kash.sh/hukum2/assets
+            cp /tmp/hukum2_extract/web/index.html /var/www/kash.sh/hukum2/
+            cp -R /tmp/hukum2_extract/web/assets/. /var/www/kash.sh/hukum2/assets/
+            cp /tmp/hukum2_extract/api/package.json /tmp/hukum2_extract/api/package-lock.json /tmp/hukum2_extract/api/schema.sql /opt/hukum2/
+            rm -rf /opt/hukum2/server
+            cp -R /tmp/hukum2_extract/api/server /opt/hukum2/server
+            cd /opt/hukum2 && npm ci --omit=dev
+            sudo -u postgres psql -d hukum2 -v ON_ERROR_STOP=1 -f /opt/hukum2/schema.sql
+            sudo -u postgres psql -d hukum2 -v ON_ERROR_STOP=1 -c "DO \$\$ DECLARE r RECORD; BEGIN FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = '\''public'\'' LOOP EXECUTE format('\''ALTER TABLE public.%I OWNER TO hukum2_user'\'', r.tablename); END LOOP; FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = '\''public'\'' LOOP EXECUTE format('\''ALTER SEQUENCE public.%I OWNER TO hukum2_user'\'', r.sequencename); END LOOP; END \$\$;"
+            sudo systemctl restart hukum2-api
+            sleep 2
+            systemctl is-active hukum2-api
+            rm -rf /tmp/hukum2_extract /tmp/hukum2_deploy.tar.gz'
+
+      - name: Verify live game & API
+        run: |
+          curl -fsS https://kash.sh/hukum2/api/health | grep -q '"online"'
+          curl -fsS https://kash.sh/hukum2/ | grep -q 'HUKUM 2'
+          echo "LIVE_VERIFY_OK"
