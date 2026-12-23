@@ -1,7 +1,7 @@
 import React from 'react';
 import { Sparkles, SkipForward } from 'lucide-react';
 import { CinemaBanner } from '../game/three/JailerCreedEngine3D';
-import { assetUrl, PORTRAIT_FILES } from '../utils/assets';
+import { CharacterPortrait } from './CharacterPortrait';
 
 interface CinemaOverlayProps {
   letterboxActive: boolean;
@@ -16,10 +16,6 @@ export const CinemaOverlay: React.FC<CinemaOverlayProps> = ({
   showTitleCard,
   onSkipTitleCard
 }) => {
-  const portraitSrc = banner?.portraitKey
-    ? assetUrl(PORTRAIT_FILES[banner.portraitKey] || PORTRAIT_FILES.tiger)
-    : assetUrl(PORTRAIT_FILES.tiger);
-
   return (
     <>
       {/* 2.39:1 CinemaScope Widescreen Letterbox Bars */}
@@ -38,10 +34,9 @@ export const CinemaOverlay: React.FC<CinemaOverlayProps> = ({
       {banner && !showTitleCard && (
         <div className="pointer-events-none fixed inset-x-0 bottom-20 sm:bottom-24 z-40 flex justify-center px-4">
           <div className="flex items-center gap-4 max-w-2xl w-full bg-gradient-to-r from-black/95 via-stone-950/90 to-black/95 border-y-2 border-amber-400/70 px-5 py-3.5 rounded-2xl shadow-[0_0_50px_rgba(245,158,11,0.35)]">
-            <img
-              src={portraitSrc}
-              alt={banner.headline}
-              className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl object-cover object-top border-2 border-amber-400 shadow-lg shrink-0"
+            <CharacterPortrait
+              portraitKey={banner.portraitKey || 'tiger'}
+              className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl border-2 border-amber-400 shadow-lg"
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-widest text-amber-400">
@@ -66,13 +61,10 @@ export const CinemaOverlay: React.FC<CinemaOverlayProps> = ({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/92 backdrop-blur-md p-6 cursor-pointer"
         >
           <div className="max-w-xl w-full text-center space-y-5">
-            <div className="w-28 h-28 mx-auto rounded-2xl overflow-hidden border-2 border-amber-400 shadow-[0_0_45px_rgba(250,204,21,0.45)]">
-              <img
-                src={assetUrl(PORTRAIT_FILES.tiger)}
-                alt="Superstar Rajinikanth"
-                className="w-full h-full object-cover object-top"
-              />
-            </div>
+            <CharacterPortrait
+              portraitKey="tiger"
+              className="w-28 h-28 mx-auto rounded-2xl border-2 border-amber-400 shadow-[0_0_45px_rgba(250,204,21,0.45)]"
+            />
             <div className="space-y-1.5">
               <p className="text-xs sm:text-sm font-mono font-bold uppercase tracking-[0.35em] text-amber-400">
                 SUPERSTAR
@@ -84,7 +76,7 @@ export const CinemaOverlay: React.FC<CinemaOverlayProps> = ({
                 IN &amp; AS
               </p>
               <div className="text-2xl sm:text-3xl font-black tracking-widest text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-500 uppercase">
-                JAILER 2 · HUKUM
+                HUKUM 2 · JAILER 2
               </div>
             </div>
             <button

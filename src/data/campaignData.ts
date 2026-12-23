@@ -1,14 +1,18 @@
-export type PortraitKey =
+export type ActId = 1 | 2 | 3 | 4 | 5;
+
+export type CharacterId =
   | 'tiger'
   | 'viji'
   | 'vimal'
   | 'moorthy'
-  | 'mathew'
-  | 'narasimha'
-  | 'poster'
+  | 'raju'
   | 'dileep'
-  | 'bodhi'
-  | 'kantha';
+  | 'narasimha'
+  | 'kantha'
+  | 'mathew'
+  | 'bodhi';
+
+export type PortraitKey = CharacterId | 'poster';
 
 export type TigerOutfit = 'shack_white' | 'veshti_market' | 'jailer_jacket';
 
@@ -19,7 +23,137 @@ export type SequenceAtmosphere =
   | 'goa_villa'
   | 'runway_climax';
 
+export type DialogueTrigger =
+  | 'intro'
+  | 'objectiveProgress'
+  | 'twist'
+  | 'bossTaunt'
+  | 'hukum'
+  | 'cameo'
+  | 'victory'
+  | 'busted'
+  | 'epilogue';
+
+export interface CharacterProfile {
+  id: CharacterId;
+  displayName: string;
+  canonicalRole: string;
+  gender: 'male' | 'female';
+  portraitKey: PortraitKey;
+  initials: string;
+  accentHex: string;
+  altText: string;
+}
+
+export const CHARACTER_REGISTRY: Record<CharacterId, CharacterProfile> = {
+  tiger: {
+    id: 'tiger',
+    displayName: 'TIGER',
+    canonicalRole: 'Muthuvel Pandian • Retired Jailer',
+    gender: 'male',
+    portraitKey: 'tiger',
+    initials: 'TP',
+    accentHex: '#facc15',
+    altText: 'Tiger Muthuvel Pandian — Retired Tihar Jailer wearing aviator glasses'
+  },
+  viji: {
+    id: 'viji',
+    displayName: 'VIJI',
+    canonicalRole: 'Viji Pandian • Family Cover',
+    gender: 'female',
+    portraitKey: 'viji',
+    initials: 'VP',
+    accentHex: '#fb7185',
+    altText: 'Viji Pandian — Kanchipuram silk saree with jasmine flowers at Mylapore Market'
+  },
+  vimal: {
+    id: 'vimal',
+    displayName: 'VIMAL',
+    canonicalRole: 'Vimal • Premier Padmini Taxi Driver',
+    gender: 'male',
+    portraitKey: 'vimal',
+    initials: 'VM',
+    accentHex: '#38bdf8',
+    altText: 'Vimal — Panicking taxi driver behind the wheel of a Premier Padmini cab'
+  },
+  moorthy: {
+    id: 'moorthy',
+    displayName: 'MOORTHY',
+    canonicalRole: 'Moorthy Sir • Undercover VIP Passenger',
+    gender: 'male',
+    portraitKey: 'moorthy',
+    initials: 'MS',
+    accentHex: '#fbbf24',
+    altText: 'Moorthy Sir — Politician in white silk kurta and aviator sunglasses'
+  },
+  raju: {
+    id: 'raju',
+    displayName: 'CAPTAIN RAJU',
+    canonicalRole: 'Captain Raju • Coastal Syndicate Scout',
+    gender: 'male',
+    portraitKey: 'raju',
+    initials: 'CR',
+    accentHex: '#f97316',
+    altText: 'Captain Raju — Scarred coastal syndicate captain in a rain-drenched maroon vest'
+  },
+  dileep: {
+    id: 'dileep',
+    displayName: 'DILEEP',
+    canonicalRole: 'Dileep • Varman Cartel Enforcer',
+    gender: 'male',
+    portraitKey: 'dileep',
+    initials: 'DL',
+    accentHex: '#ef4444',
+    altText: 'Dileep — Scarred cartel enforcer in black silk shirt on a rain-soaked bridge'
+  },
+  narasimha: {
+    id: 'narasimha',
+    displayName: 'NARASIMHA',
+    canonicalRole: 'Narasimha • Mysuru Brotherhood Ally',
+    gender: 'male',
+    portraitKey: 'narasimha',
+    initials: 'NR',
+    accentHex: '#38bdf8',
+    altText: 'Narasimha — Sworn ally in a black leather jacket standing in city rain'
+  },
+  kantha: {
+    id: 'kantha',
+    displayName: 'KANTHA KALPAK',
+    canonicalRole: 'Kantha Kalpak • Kalpak Syndicate Strategist',
+    gender: 'female',
+    portraitKey: 'kantha',
+    initials: 'KK',
+    accentHex: '#f43f5e',
+    altText: 'Kantha Kalpak — Strategist in crimson and black gold-bordered saree on a Goan villa balcony'
+  },
+  mathew: {
+    id: 'mathew',
+    displayName: 'MATHEW',
+    canonicalRole: 'Mathew • Kochi Underworld Don',
+    gender: 'male',
+    portraitKey: 'mathew',
+    initials: 'MT',
+    accentHex: '#f59e0b',
+    altText: 'Mathew — Kochi don in brown blazer and tinted aviators holding a lit cigar'
+  },
+  bodhi: {
+    id: 'bodhi',
+    displayName: 'BODHI KALPAK',
+    canonicalRole: 'Bodhi Kalpak • Kalpak Syndicate Heir',
+    gender: 'male',
+    portraitKey: 'bodhi',
+    initials: 'BK',
+    accentHex: '#ef4444',
+    altText: 'Bodhi Kalpak — Flamboyant syndicate heir in red-and-gold baroque shirt and crimson shades'
+  }
+};
+
 export interface DialogueBeat {
+  id: string;
+  actId: ActId;
+  sceneId: SequenceAtmosphere;
+  trigger: DialogueTrigger;
+  speakerId: CharacterId;
   speaker: string;
   roleTitle: string;
   portraitKey: PortraitKey;
@@ -28,19 +162,26 @@ export interface DialogueBeat {
 }
 
 export interface SequenceConfig {
-  id: number;
+  id: ActId;
   seqLabel: string;
   title: string;
   location: string;
   atmosphere: SequenceAtmosphere;
   outfit: TigerOutfit;
+  difficultyLabel: string;
+  stakes: string;
+  twistTease: string;
+  rewardTitle: string;
+  rewardBadge: string;
   storyline: string;
   objectiveSummary: string;
   tacticalTip: string;
+  allowedSpeakers: CharacterId[];
   cinemaBanner: {
     supertitle: string;
     headline: string;
     quote: string;
+    portraitKey: PortraitKey;
   };
   allyName?: string;
   allyDescription?: string;
@@ -48,16 +189,20 @@ export interface SequenceConfig {
   enemyCount: number;
   bossName?: string;
   bossPortraitKey?: PortraitKey;
-  sabotageLabel?: string;
+  antagonistPortraitKey: PortraitKey;
+  sabotageLabel: string;
   stealthViji: boolean;
   hasMarketChain?: boolean;
   beats: {
     intro: DialogueBeat;
+    objectiveProgress: DialogueBeat;
     twist: DialogueBeat;
+    bossTaunt?: DialogueBeat;
     hukum: DialogueBeat;
+    cameo?: DialogueBeat;
     victory: DialogueBeat;
+    busted: DialogueBeat;
     epilogue?: DialogueBeat;
-    busted?: DialogueBeat;
   };
 }
 
@@ -69,39 +214,86 @@ export const JAILER_SEQUENCES: SequenceConfig[] = [
     location: 'Stormy Coastal Beach Shack & Palm Grove — Midnight Lightning',
     atmosphere: 'shack_storm',
     outfit: 'shack_white',
+    difficultyLabel: 'RECON • ONBOARDING',
+    stakes: 'Syndicate scouts are tracing Tiger’s identity back to his family home in Chennai.',
+    twistTease: 'Smashing Captain Raju’s coastal radio reveals who actually ordered the hit.',
+    rewardTitle: 'Mylapore Veshti Cover & Coastal Intel',
+    rewardBadge: 'SHACK SURVIVOR',
     storyline:
-      "Inside a lightning-lit seaside shack, retired Jailer Muthuvel 'Tiger' Pandian emerges in a crimson-spattered white linen shirt with aviator shades, a lit cigar, and an Aruval machete as Captain Raju's syndicate goons kick down the doors to verify the rumors about Varman's killer.",
+      "Inside a lightning-lit seaside shack, retired Jailer Muthuvel 'Tiger' Pandian emerges in a crimson-spattered white linen shirt with aviator shades, a lit cigar, and an Aruval machete as Captain Raju's syndicate scouts kick down the doors to confirm whether Varman's killer still lives.",
     objectiveSummary:
-      'Chain 3-hit Aruval combos [Click], toss your Cigar [Q] into explosive fuel barrels, smash Captain Raju’s radio crate [E], unleash Specs Flip HUKUM [R], and execute Boss Captain Raju.',
+      'Smash Captain Raju’s Syndicate Radio Crate [E] on the north shack counter, clear 5 syndicate scouts (try Aruval combos [Click] & Cigar barrel blasts [Q]), and defeat Boss Captain Raju.',
     tacticalTip:
-      'Toss your lit Cigar [Q] next to red fuel barrels for a fiery shockwave, or vault onto the corrugated shack roof [SPACE] and plunge down with an Air Machete Drop [E]!',
+      'Follow the glowing golden beacon onto the north deck [SPACE] to smash the Radio Crate [E]. Toss your lit Cigar [Q] near red fuel barrels to detonate scouts and charge HUKUM [R] fast!',
+    allowedSpeakers: ['tiger', 'raju'],
     cinemaBanner: {
-      supertitle: 'ACT 01 // NELSON TEASER SET-PIECE',
+      supertitle: 'ACT 01 // COASTAL SHACK SET-PIECE',
       headline: 'TIGER RETURNS TO THE SHACK',
-      quote: '"Narasimha-va? Mathew-ah? Illa... Muthuvel Pandian."'
+      quote: '"Narasimha-va? Mathew-ah? Illa... Muthuvel Pandian."',
+      portraitKey: 'tiger'
     },
     sabotageLabel: 'Syndicate Radio Crate',
-    parTimeMs: 80000,
+    parTimeMs: 85000,
     enemyCount: 6,
-    bossName: 'CAPTAIN RAJU (Syndicate Scout)',
-    bossPortraitKey: 'dileep',
+    bossName: 'CAPTAIN RAJU (Coastal Scout)',
+    bossPortraitKey: 'raju',
+    antagonistPortraitKey: 'raju',
     stealthViji: false,
     beats: {
       intro: {
+        id: 'act1_intro',
+        actId: 1,
+        sceneId: 'shack_storm',
+        trigger: 'intro',
+        speakerId: 'tiger',
         speaker: 'TIGER',
-        roleTitle: 'SUPERSTAR RAJINIKANTH • MUTHUVEL PANDIAN',
+        roleTitle: 'MUTHUVEL PANDIAN • SEASIDE SHACK',
         portraitKey: 'tiger',
-        tanglish: 'Tea kudikka vandhaen... Raju boys kathava udachaanga. Innaiku aruval pesum!',
-        english: "I only came to finish my tea... Captain Raju's boys kicked the door in. Tonight the machete speaks!"
+        tanglish: 'Tea kudikka vandhaen... Raju boys kathava udachaanga. Innaiku intha beach shack-la aruval pesum!',
+        english: "I only stopped for midnight tea... Captain Raju's scouts kicked the shack door in. Tonight the Aruval speaks!"
+      },
+      objectiveProgress: {
+        id: 'act1_progress',
+        actId: 1,
+        sceneId: 'shack_storm',
+        trigger: 'objectiveProgress',
+        speakerId: 'raju',
+        speaker: 'CAPTAIN RAJU',
+        roleTitle: 'CAPTAIN RAJU • NORTH SHACK COUNTER',
+        portraitKey: 'raju',
+        tanglish: 'Dei! Roof snipers lock pannunga! Andha radio crate-ah thoda vidaadheenga — Goa-ku signal poganum!',
+        english: "Roof snipers, lock on! Don't let that old man touch our radio crate — Goa needs confirmation!"
       },
       twist: {
+        id: 'act1_twist',
+        actId: 1,
+        sceneId: 'shack_storm',
+        trigger: 'twist',
+        speakerId: 'tiger',
         speaker: 'TIGER',
-        roleTitle: 'MUTHUVEL PANDIAN • TRACKING THE EMPIRE',
+        roleTitle: 'MUTHUVEL PANDIAN • RADIO INTERCEPTED',
         portraitKey: 'tiger',
-        tanglish: 'Radio signal Goa Kalpak empire-oda link aagudhu... Muthalla veetuku poyi Viji kitta pesanum.',
-        english: "Their radio traces straight to Goa's Kalpak Syndicate... First I need to get home to Viji before she suspects anything."
+        tanglish: 'Radio frequency Goa Kalpak empire-oda link aagudhu... Muthalla veetuku poyi Viji kooda Mylapore market poganum.',
+        english: "Their shattered radio traces straight to Goa's Kalpak Syndicate... First, I need to slip home before Viji suspects a thing."
+      },
+      bossTaunt: {
+        id: 'act1_boss_taunt',
+        actId: 1,
+        sceneId: 'shack_storm',
+        trigger: 'bossTaunt',
+        speakerId: 'raju',
+        speaker: 'CAPTAIN RAJU',
+        roleTitle: 'CAPTAIN RAJU • CORNERED AT THE SHACK',
+        portraitKey: 'raju',
+        tanglish: 'Varman-ah mudicha Jailer nee dhaan-nu therinju pochu! Intha mazhaiyila unna vidamaatten!',
+        english: "So the rumors were true — you really are the Jailer who ended Varman! You're not walking out of this storm!"
       },
       hukum: {
+        id: 'act1_hukum',
+        actId: 1,
+        sceneId: 'shack_storm',
+        trigger: 'hukum',
+        speakerId: 'tiger',
         speaker: 'TIGER',
         roleTitle: 'MUTHUVEL PANDIAN • 360° SPECTACLE FLIP',
         portraitKey: 'tiger',
@@ -109,72 +301,134 @@ export const JAILER_SEQUENCES: SequenceConfig[] = [
         english: "This isn't an ordinary showdown... This is TIGER KA HUKUM!"
       },
       victory: {
+        id: 'act1_victory',
+        actId: 1,
+        sceneId: 'shack_storm',
+        trigger: 'victory',
+        speakerId: 'tiger',
         speaker: 'TIGER',
-        roleTitle: 'MUTHUVEL PANDIAN • CLEAN SWEEP',
+        roleTitle: 'MUTHUVEL PANDIAN • SHACK CLEARED',
         portraitKey: 'tiger',
-        tanglish: 'Shack kaali. Naalai kaalaila Viji kooda Mylapore market shopping poganum.',
-        english: 'Shack cleared. Tomorrow morning I have grocery duty at Mylapore Bazaar with Viji.'
+        tanglish: 'Shack kaali, radio-vum mudinjathu. Naalai kaalaila Viji kooda Mylapore market shopping poganum.',
+        english: 'Shack cleared and their coastal beacon is dead. Tomorrow morning: grocery duty at Mylapore Bazaar with Viji.'
+      },
+      busted: {
+        id: 'act1_busted',
+        actId: 1,
+        sceneId: 'shack_storm',
+        trigger: 'busted',
+        speakerId: 'raju',
+        speaker: 'CAPTAIN RAJU',
+        roleTitle: 'CAPTAIN RAJU • SHACK OVERRUN',
+        portraitKey: 'raju',
+        tanglish: 'Goa-ku report anuppunga! Retired Tiger intha coastal shack-laye vizhundhuttaan!',
+        english: 'Radio Goa — the retired Tiger fell right here in the beach shack!'
       }
     }
   },
   {
     id: 2,
     seqLabel: 'ACT 02',
-    title: 'Mylapore Bazaar: Family Cover (Tiger & Viji)',
+    title: 'Mylapore Bazaar: Family Cover',
     location: 'Temple Mandapam Square, Vimal Taxi & Fireworks Market — Dusk',
     atmosphere: 'market_dusk',
     outfit: 'veshti_market',
+    difficultyLabel: 'COVERT • FAMILY STEALTH',
+    stakes: 'If Viji spots open gunplay in the bazaar, Tiger’s retired family cover collapses.',
+    twistTease: 'One Pollachi Coconut kick turns the market into an "accidental" Diwali fireworks chain.',
+    rewardTitle: 'Tihar Safari Jacket & Pollachi Chain Badge',
+    rewardBadge: 'GHOST OF MYLAPORE',
     storyline:
-      "Dressed in a crisp silk Veshti with white jasmine groceries in hand, Tiger walks through Mylapore Market while Viji Pandian browses right beside him. Dileep's 5 market scouts lurk near Vimal's Premier Padmini taxi — eliminate them silently WITHOUT letting Viji see open violence!",
+      "Dressed in a crisp silk Veshti with jasmine groceries in hand, Tiger strolls through Mylapore Temple Square while Viji browses right beside him. Dileep's 5 cartel spotters are closing in around Vimal's Premier Padmini cab — eliminate them quietly without letting Viji catch a single fight!",
     objectiveSummary:
-      'Keep Viji’s suspicion below 100%, take down 5 cartel scouts from shop awnings [SPACE] / foliage [C], and kick the Pollachi Coconut [E] to launch the Auto-Rickshaw into the Diwali Fireworks Cart!',
+      'Keep Viji’s suspicion under 100%, kick the Pollachi Coconut Chain Trap [E] by the auto-rickshaw to blast the Diwali Fireworks Cart, and clear all 5 Mylapore bazaar scouts.',
     tacticalTip:
-      'Step near the glowing Pollachi Coconut [E] by the auto-rickshaw to trigger the classic Jailer chain reaction! Stay out of Viji’s golden cone when striking!',
+      'Stay outside Viji’s golden sight cone or hide in foliage [C] / climb striped shop awnings [SPACE]. Kick the glowing Pollachi Coconut [E] to launch the Auto-Rickshaw into the Fireworks Cart!',
+    allowedSpeakers: ['tiger', 'viji', 'vimal'],
     cinemaBanner: {
       supertitle: 'ACT 02 // FAMILY SECRECY STEALTH',
       headline: 'VESHTI SWAGGER IN MYLAPORE BAZAAR',
-      quote: '"Veetla Retired Jailer... Street-la Tiger."'
+      quote: '"Veetla Retired Jailer... Street-la Tiger."',
+      portraitKey: 'tiger'
     },
     sabotageLabel: 'Pollachi Coconut Chain Trap',
-    parTimeMs: 75000,
+    parTimeMs: 80000,
     enemyCount: 5,
+    antagonistPortraitKey: 'viji',
     stealthViji: true,
     hasMarketChain: true,
     beats: {
       intro: {
+        id: 'act2_intro',
+        actId: 2,
+        sceneId: 'market_dusk',
+        trigger: 'intro',
+        speakerId: 'viji',
         speaker: 'VIJI',
-        roleTitle: 'VIJI PANDIAN • WATCHING THE SQUARE',
+        roleTitle: 'VIJI PANDIAN • MYLAPORE TEMPLE SQUARE',
         portraitKey: 'viji',
-        tanglish: 'Ennanga! Kaila coconut-um koodaiyum vachukittu Vimal taxi pakkam enna panreenga? Vambu pannatheenga!',
-        english: "Hey! What are you eyeing near Vimal's taxi with a coconut in your hand? Promise me — zero street trouble today!"
+        tanglish: 'Ennanga! Kaila coconut-um koodaiyum vachukittu Vimal taxi pakkam enna panreenga? Zero vambu today!',
+        english: "Hey! What are you eyeing near Vimal's cab with a coconut in your hand? Promise me — zero street trouble today!"
+      },
+      objectiveProgress: {
+        id: 'act2_progress',
+        actId: 2,
+        sceneId: 'market_dusk',
+        trigger: 'objectiveProgress',
+        speakerId: 'vimal',
+        speaker: 'VIMAL',
+        roleTitle: 'VIMAL • BY THE PREMIER PADMINI CAB',
+        portraitKey: 'vimal',
+        tanglish: 'Thalaiva! Shop awning mela rendu spotters irukkaanga! Viji Madam thirumbura munna andha coconut-ah [E] uthainga!',
+        english: "Boss! Two spotters are perched on the shop awnings! Kick that Pollachi coconut [E] before Viji Madam turns around!"
       },
       twist: {
+        id: 'act2_twist',
+        actId: 2,
+        sceneId: 'market_dusk',
+        trigger: 'twist',
+        speakerId: 'vimal',
         speaker: 'VIMAL',
-        roleTitle: 'VIMAL • PREMIER PADMINI DRIVER',
+        roleTitle: 'VIMAL • FIREWORKS CHAIN DETONATED',
         portraitKey: 'vimal',
-        tanglish: 'Aiyayyo Thalaiva! Oru coconut-la Auto-Rickshaw + Fireworks cart mothama vedichu pochu! Moorthy Sir bridge-ku vara solraaru!',
-        english: 'Whoa Boss! One coconut kick set off the Auto-Rickshaw and Fireworks Cart! Moorthy Sir says to bring the car to Attappadi Bridge!'
+        tanglish: 'Aiyayyo Thalaiva! Oru coconut-la Auto-Rickshaw + Fireworks cart mothama vedichu pochu! Moorthy Sir Attappadi Bridge-ku vara solraaru!',
+        english: 'Whoa Boss! One coconut kick sent the Auto-Rickshaw straight into the Fireworks Cart! Moorthy Sir needs our cab at Attappadi Bridge!'
       },
       hukum: {
+        id: 'act2_hukum',
+        actId: 2,
+        sceneId: 'market_dusk',
+        trigger: 'hukum',
+        speakerId: 'tiger',
         speaker: 'TIGER',
         roleTitle: 'MUTHUVEL PANDIAN • VESHTI OVERDRIVE',
         portraitKey: 'tiger',
-        tanglish: 'Viji paakkaatha nerathula... rendu nodiyil kanakku mudippaen. HUKUM!',
-        english: 'Before Viji even turns her head... settled in two seconds. HUKUM!'
+        tanglish: 'Viji paakkaatha nerathula... rendu nodiyil market kanakku mudippaen. HUKUM!',
+        english: 'Before Viji even turns her head... settled across the bazaar in two seconds. HUKUM!'
       },
       victory: {
+        id: 'act2_victory',
+        actId: 2,
+        sceneId: 'market_dusk',
+        trigger: 'victory',
+        speakerId: 'viji',
         speaker: 'VIJI',
-        roleTitle: 'VIJI PANDIAN • OBLIVIOUS',
+        roleTitle: 'VIJI PANDIAN • COVER INTACT',
         portraitKey: 'viji',
-        tanglish: 'Nalla pattaasu satham kekkudhu... Sari vaanga, Vimal car-la veetuku polam.',
-        english: "Must be temple festival firecrackers... Come on, let's hop into Vimal's cab."
+        tanglish: 'Nalla koil thiruvizha pattaasu satham kekkudhu... Sari vaanga, Vimal car-la veetuku polam.',
+        english: "Lovely temple festival firecrackers tonight... Come on, let's hop into Vimal's cab."
       },
       busted: {
+        id: 'act2_busted',
+        actId: 2,
+        sceneId: 'market_dusk',
+        trigger: 'busted',
+        speakerId: 'viji',
         speaker: 'VIJI',
-        roleTitle: 'VIJI PANDIAN • COVER BLOWN',
+        roleTitle: 'VIJI PANDIAN • FAMILY COVER BLOWN',
         portraitKey: 'viji',
-        tanglish: 'Ennanga panreenga nadu market-la?! Intha vayasula ethukku intha sandai ellam?!',
-        english: 'What are you doing fighting in the middle of Mylapore Market?!'
+        tanglish: 'Ennanga panreenga nadu Mylapore market-la?! Intha vayasula ethukku intha sandai ellam?!',
+        english: 'What on earth are you doing fighting in the middle of Mylapore Market?!'
       }
     }
   },
@@ -182,42 +436,89 @@ export const JAILER_SEQUENCES: SequenceConfig[] = [
     id: 3,
     seqLabel: 'ACT 03',
     title: "Attappadi Bridge: Undercover & Dileep's End",
-    location: 'Rain-Soaked Suspension Bridge, 6 Cartel SUVs & Bridge Span — Night',
+    location: 'Rain-Soaked Suspension Bridge, Cartel SUVs & Span — Night',
     atmosphere: 'river_bridge',
     outfit: 'jailer_jacket',
+    difficultyLabel: 'AMBUSH • HEAVY PARRY',
+    stakes: 'Dileep’s 6-SUV convoy has trapped Vimal and Moorthy Sir on a storm-lashed bridge.',
+    twistTease: 'Blowing the SUV fuel valve forces Dileep to reveal the Kalpak Villa mastermind in Goa.',
+    rewardTitle: 'Goa Villa Blueprint & Narasimha Hotline [3]',
+    rewardBadge: 'BRIDGE JUDGE',
     storyline:
-      "Going undercover as a humble driver alongside panicking politician Moorthy Sir and taxi driver Vimal, Tiger walks straight into Dileep's suspension bridge blockade. Haunted by Varman's ghost, Dileep orders 5 cartel fighters to finish the old man on the bridge.",
+      "Posing as a humble driver for panicking politician Moorthy Sir alongside taxi driver Vimal, Tiger rolls straight into Dileep's suspension bridge blockade. Haunted by Varman's fall, Dileep sends 5 bridge enforcers forward to finish the old man in the rain.",
     objectiveSummary:
-      'Sabotage the Cartel SUV Fuel Valve [E], defend Vimal & Moorthy by parrying [F] or slicing 5 bridge enforcers, and defeat Boss Dileep.',
+      'Sabotage the Cartel SUV Fuel Valve [E] to shatter the blockade, defend Vimal & Moorthy by parrying [F] or slicing 5 bridge enforcers, and defeat Boss Dileep.',
     tacticalTip:
-      'Watch Moorthy ducking beside Vimal’s cab! Press [F] when Dileep flashes RED to Counter-Parry his heavy strike, or climb the bridge watch-crate [SPACE] for an Air Assassination [E].',
+      'Press [F] when Dileep flashes RED to Counter-Parry his heavy strike! Climb the steel bridge container [SPACE] to drop onto enforcers with an Air Machete Takedown [E].',
+    allowedSpeakers: ['tiger', 'moorthy', 'vimal', 'dileep'],
     cinemaBanner: {
       supertitle: 'ACT 03 // UNDERCOVER CONFRONTATION',
       headline: 'BLOOD ON ATTAPPADI BRIDGE',
-      quote: '"Driver-ah vandhaen... Inga judge-ah nippaen."'
+      quote: '"Driver-ah vandhaen... Inga judge-ah nippaen."',
+      portraitKey: 'tiger'
     },
     sabotageLabel: 'Cartel SUV Fuel Valve',
-    parTimeMs: 90000,
+    parTimeMs: 92000,
     enemyCount: 6,
     bossName: 'DILEEP (Cartel Enforcer)',
     bossPortraitKey: 'dileep',
+    antagonistPortraitKey: 'dileep',
     stealthViji: false,
     beats: {
       intro: {
+        id: 'act3_intro',
+        actId: 3,
+        sceneId: 'river_bridge',
+        trigger: 'intro',
+        speakerId: 'moorthy',
         speaker: 'MOORTHY',
-        roleTitle: 'MOORTHY SIR • CLUELESS POLITICIAN',
+        roleTitle: 'MOORTHY SIR • TRAPPED BY THE TAXI',
         portraitKey: 'moorthy',
-        tanglish: 'Driver-ey! Oru phone call potta podhum... Aana ippo 6 black SUVs nammala suthi nikkudhe Vimal!!',
-        english: 'Driver! One VIP call from me handles anything... wait, why are six cartel SUVs blocking the entire bridge, Vimal?!'
+        tanglish: 'Driver-ey! Oru VIP phone call potta podhum... Aana ippo 6 black SUVs Attappadi bridge-ah block pannitte nikkudhe Vimal!!',
+        english: 'Driver! One VIP phone call from me handles anything... wait, why are six cartel SUVs sealing off Attappadi Bridge, Vimal?!'
+      },
+      objectiveProgress: {
+        id: 'act3_progress',
+        actId: 3,
+        sceneId: 'river_bridge',
+        trigger: 'objectiveProgress',
+        speakerId: 'vimal',
+        speaker: 'VIMAL',
+        roleTitle: 'VIMAL • DUCKING BEHIND THE CAB',
+        portraitKey: 'vimal',
+        tanglish: 'Thalaiva! Left black SUV pakkam fuel valve [E] leak aagudhu! Adha udacha blockade mothama gaali!',
+        english: 'Boss! The fuel valve [E] on that left cartel SUV is exposed — blow it to break their bridge blockade!'
       },
       twist: {
+        id: 'act3_twist',
+        actId: 3,
+        sceneId: 'river_bridge',
+        trigger: 'twist',
+        speakerId: 'dileep',
         speaker: 'DILEEP',
         roleTitle: 'DILEEP • VARMAN ENFORCER',
         portraitKey: 'dileep',
         tanglish: 'Nee verum driver illa... Varman-ah mudicha andha Jailer thana nee?! Innaiku intha bridge-la un kadhai mudiyum!',
-        english: "You're no ordinary driver... You're the Jailer who ended Varman! Tonight this bridge becomes your grave!"
+        english: "You're no ordinary driver... You're the Jailer who ended Varman! Tonight Attappadi Bridge becomes your grave!"
+      },
+      bossTaunt: {
+        id: 'act3_boss_taunt',
+        actId: 3,
+        sceneId: 'river_bridge',
+        trigger: 'bossTaunt',
+        speakerId: 'dileep',
+        speaker: 'DILEEP',
+        roleTitle: 'DILEEP • WOUNDED ON THE SPAN',
+        portraitKey: 'dileep',
+        tanglish: 'SUV poona enna?! Naan innum uyiroda irukkaen — paakkalaam un aruval-ah illa en blade-ah!',
+        english: "So you blew my convoy — I'm still standing! Let's see whose blade owns this bridge!"
       },
       hukum: {
+        id: 'act3_hukum',
+        actId: 3,
+        sceneId: 'river_bridge',
+        trigger: 'hukum',
+        speakerId: 'tiger',
         speaker: 'TIGER',
         roleTitle: 'MUTHUVEL PANDIAN • BRIDGE VERDICT',
         portraitKey: 'tiger',
@@ -225,11 +526,28 @@ export const JAILER_SEQUENCES: SequenceConfig[] = [
         english: "Varman's chapter is closed, Dileep... Now I'm stamping Goa Kalpak's ticket. HUKUM!"
       },
       victory: {
+        id: 'act3_victory',
+        actId: 3,
+        sceneId: 'river_bridge',
+        trigger: 'victory',
+        speakerId: 'dileep',
         speaker: 'DILEEP',
-        roleTitle: 'DILEEP • DEFEATED',
+        roleTitle: 'DILEEP • DEFEATED ON THE BRIDGE',
         portraitKey: 'dileep',
-        tanglish: 'Goa... Kalpak Villa-la Kantha-vum Bodhi-yum un kudumbatha target pannittaanga...',
-        english: 'In Goa... Bodhi and Kantha Kalpak already put a hit out on your allies...'
+        tanglish: 'Goa... Portuguese Villa-la Kantha-vum Bodhi-yum un kudumbathaiyum allies-aiyum target pannittaanga...',
+        english: 'In Goa... Kantha and Bodhi Kalpak already marked your allies from their heritage villa...'
+      },
+      busted: {
+        id: 'act3_busted',
+        actId: 3,
+        sceneId: 'river_bridge',
+        trigger: 'busted',
+        speakerId: 'dileep',
+        speaker: 'DILEEP',
+        roleTitle: 'DILEEP • BRIDGE BLOCKADE HELD',
+        portraitKey: 'dileep',
+        tanglish: 'Varman-ku pazhi vaangitten! Attappadi Bridge-la Tiger kadhai mudinjathu!',
+        english: 'Varman is avenged! The Tiger never made it past Attappadi Bridge!'
       }
     }
   },
@@ -240,51 +558,115 @@ export const JAILER_SEQUENCES: SequenceConfig[] = [
     location: 'Floodlit Goan Villa Courtyard, Balcony & Pool — Crimson Twilight',
     atmosphere: 'goa_villa',
     outfit: 'jailer_jacket',
+    difficultyLabel: 'ASSAULT • ALLY CAMEO',
+    stakes: 'Kantha Kalpak is scrubbing the Idol Smuggling ledgers before her brother escapes Goa.',
+    twistTease: 'Smashing both balcony Vault Terminals forces Kantha to signal Bodhi’s Dabolim escape jet.',
+    rewardTitle: 'Kalpak Smuggling Ledgers & Mathew Sedan Call [3]',
+    rewardBadge: 'CITADEL BREAKER',
     storyline:
-      "Inside the Kalpak family's lavish Portuguese heritage villa, cold strategist Kantha Kalpak watches from the upper north balcony while green-laser counter-snipers guard two Idol Smuggling Vaults. Sworn brother Narasimha arrives at the villa gates ready to unleash mayhem.",
+      "Inside the Kalpak family's floodlit Portuguese heritage villa, cold strategist Kantha Kalpak watches from the north balcony while counter-snipers guard two Idol Smuggling Vaults. Sworn Mysuru brother Narasimha stands primed at the courtyard gates [3].",
     objectiveSummary:
-      'Eliminate balcony counter-snipers, smash both Idol Vault Terminals [E], press [3] to trigger Narasimha’s Hero Entry Cutscene, and clear Bodhi’s elite villa squad.',
+      'Vault onto both villa balconies [SPACE] to smash the West & East Idol Vault Terminals [E], press [3] to summon Narasimha’s Hero Entry, and clear all 8 Kalpak elite guards.',
     tacticalTip:
-      'Hit [3] to summon Shiva Rajkumar (Narasimha)! He storms through the courtyard gates with a golden shockwave that clears surrounding goons and restores +30% HP.',
+      'Hit [3] to unleash Shiva Rajkumar (Narasimha)! He storms through the courtyard gates with a golden shockwave, eliminates nearby guards, and restores +30% Composure.',
+    allowedSpeakers: ['tiger', 'narasimha', 'kantha'],
     cinemaBanner: {
-      supertitle: 'ACT 04 // SHIVA RAJKUMAR CAMEO ENTRY [3]',
+      supertitle: 'ACT 04 // NARASIMHA CAMEO ENTRY [3]',
       headline: 'THE KALPAK CITADEL, GOA',
-      quote: '"Narasimha vanthaachu... Gate-ah moodunga!"'
+      quote: '"Narasimha vanthaachu... Villa gate-ah moodunga!"',
+      portraitKey: 'narasimha'
     },
     allyName: 'Narasimha [3]',
-    allyDescription: 'Sworn brother Narasimha storms the villa gates with dual pistols & a golden shockwave.',
+    allyDescription: 'Sworn brother Narasimha storms the villa gates with dual pistols & +30% Composure boost.',
+    antagonistPortraitKey: 'kantha',
     sabotageLabel: 'Kalpak Vault Terminal',
     parTimeMs: 105000,
     enemyCount: 8,
     stealthViji: false,
     beats: {
       intro: {
+        id: 'act4_intro',
+        actId: 4,
+        sceneId: 'goa_villa',
+        trigger: 'intro',
+        speakerId: 'narasimha',
         speaker: 'NARASIMHA',
         roleTitle: 'NARASIMHA • MYSURU BROTHERHOOD [PRESS 3]',
         portraitKey: 'narasimha',
-        tanglish: 'Muthuvel Anna! Kantha Kalpak namma kudumbatha thottaanga... Naan main gate-la nikkuraen [3] — ulla vaa!',
-        english: 'Brother Muthuvel! The Kalpaks crossed the line... Hit [3] anytime to unleash me into this courtyard!'
+        tanglish: 'Muthuvel Anna! Kantha Kalpak namma kudumbatha thottaanga... Naan villa main gate-la nikkuraen [3] — ulla vaa!',
+        english: 'Brother Muthuvel! The Kalpaks crossed the line... Press [3] anytime to unleash me into this Goa courtyard!'
+      },
+      objectiveProgress: {
+        id: 'act4_progress',
+        actId: 4,
+        sceneId: 'goa_villa',
+        trigger: 'objectiveProgress',
+        speakerId: 'kantha',
+        speaker: 'KANTHA KALPAK',
+        roleTitle: 'KANTHA KALPAK • UPPER VILLA BALCONY',
+        portraitKey: 'kantha',
+        tanglish: 'Oru vault terminal udachittaa podhuma Jailer? Rendavathu ledger-ah thodurathukku munna en snipers unna mudippaanga.',
+        english: 'One vault terminal down, Jailer? My balcony snipers will end this before you ever reach the second ledger.'
       },
       twist: {
+        id: 'act4_twist',
+        actId: 4,
+        sceneId: 'goa_villa',
+        trigger: 'twist',
+        speakerId: 'kantha',
         speaker: 'KANTHA KALPAK',
-        roleTitle: 'KANTHA KALPAK • OBSERVING FROM BALCONY',
+        roleTitle: 'KANTHA KALPAK • BALCONY EVACUATION ORDER',
         portraitKey: 'kantha',
-        tanglish: 'Nalla vilaiyaadureenga Jailer... Bodhi, private jet-ah Dabolim airstrip-la ready pannu!',
-        english: 'Impressive performance, Jailer... Bodhi, prepare the Dabolim escape jet immediately!'
+        tanglish: 'Rendu vault-um gaali... Nalla vilaiyaadureenga Jailer. Bodhi, private jet-ah Dabolim airstrip-la ready pannu!',
+        english: 'Both vaults breached... Well played, Jailer. Bodhi, fuel the private jet at Dabolim Airstrip immediately!'
       },
-      hukum: {
+      cameo: {
+        id: 'act4_cameo',
+        actId: 4,
+        sceneId: 'goa_villa',
+        trigger: 'cameo',
+        speakerId: 'narasimha',
         speaker: 'NARASIMHA',
-        roleTitle: 'NARASIMHA • DUAL PISTOL STORM',
+        roleTitle: 'NARASIMHA • COURTYARD STORM ENTRY',
         portraitKey: 'narasimha',
         tanglish: 'Puli padhungurathu paayurathukku thaan! Kalpak villa innaiku saambal!',
         english: 'The Tiger crouches only to pounce! Today the Kalpak Villa turns to ash!'
       },
+      hukum: {
+        id: 'act4_hukum',
+        actId: 4,
+        sceneId: 'goa_villa',
+        trigger: 'hukum',
+        speakerId: 'tiger',
+        speaker: 'TIGER',
+        roleTitle: 'MUTHUVEL PANDIAN • GOA CITADEL HUKUM',
+        portraitKey: 'tiger',
+        tanglish: 'Kantha, balcony-la irundhu nalla paarunga... Kalpak kottaiyila Tiger-oda HUKUM!',
+        english: 'Watch closely from your balcony, Kantha... Tiger ka HUKUM inside the Kalpak citadel!'
+      },
       victory: {
+        id: 'act4_victory',
+        actId: 4,
+        sceneId: 'goa_villa',
+        trigger: 'victory',
+        speakerId: 'tiger',
         speaker: 'TIGER',
         roleTitle: 'MUTHUVEL PANDIAN • LEDGERS SEIZED',
         portraitKey: 'tiger',
         tanglish: 'Idol vaults open aayiduchu! Bodhi-yum Chakri Kalpak-um Dabolim runway-la flight pidikka oduraanga — vaanga!',
-        english: 'The Idol Vaults are smashed! Bodhi and patriarch Chakri Kalpak are sprinting for their jet at Dabolim Runway!'
+        english: 'Both Idol Vaults are smashed! Bodhi and patriarch Chakri Kalpak are sprinting for their jet at Dabolim Runway!'
+      },
+      busted: {
+        id: 'act4_busted',
+        actId: 4,
+        sceneId: 'goa_villa',
+        trigger: 'busted',
+        speakerId: 'kantha',
+        speaker: 'KANTHA KALPAK',
+        roleTitle: 'KANTHA KALPAK • VILLA SECURED',
+        portraitKey: 'kantha',
+        tanglish: 'Courtyard-ah clean pannunga. Jailer Muthuvel Pandian Goa-la irundhu thirumba maattaaru.',
+        english: 'Clear the courtyard. Jailer Muthuvel Pandian will not be leaving Goa tonight.'
       }
     }
   },
@@ -295,41 +677,100 @@ export const JAILER_SEQUENCES: SequenceConfig[] = [
     location: 'Private Airport Tarmac, Escape Jet & Hangar — Blazing Sunset',
     atmosphere: 'runway_climax',
     outfit: 'jailer_jacket',
+    difficultyLabel: 'FINALE • BOSS SHOWDOWN',
+    stakes: 'Patriarch Chakri and Bodhi Kalpak are seconds from airborne escape out of Goa.',
+    twistTease: 'Grounding the jet triggers Bodhi’s final rage — and Kantha’s chilling post-battle call.',
+    rewardTitle: 'Tiger Ka Hukum — Master Operative & Jailer 3 Teaser',
+    rewardBadge: 'TIGER KA HUKUM',
     storyline:
-      "Sunset climax on the Dabolim private tarmac. Patriarch Chakri Kalpak stands at the boarding stairs of his escape jet while unhinged son Bodhi Kalpak (S.J. Suryah) commands runway snipers. Call Mathew (Mohanlal) in his vintage black sedan [3], ground the jet, and settle the score!",
+      "Sunset climax on the Dabolim private tarmac. Patriarch Chakri Kalpak waits at the boarding stairs of his escape jet while unhinged heir Bodhi Kalpak commands runway snipers. Summon Kochi don Mathew in his vintage black sedan [3], ground the jet, and settle the score!",
     objectiveSummary:
-      'Sabotage both Escape Jet Wheel Clamps [E], press [3] for Mathew’s Vintage Sedan Intercept, defeat Final Boss Bodhi Kalpak, and checkmate Chakri Kalpak.',
+      'Smash both Escape Jet Wheel Clamps [E] to ground the flight, press [3] for Mathew’s Vintage Sedan Intercept, clear runway snipers, and defeat Final Boss Bodhi Kalpak.',
     tacticalTip:
-      'Press [3] to watch Mathew’s black sedan drift onto the runway! Then hit the 2 glowing Jet Wheel Clamps [E] to ground Chakri’s escape flight before squaring off against Bodhi.',
+      'Press [3] to drift Mathew’s vintage black sedan onto the tarmac! Smash both glowing Jet Wheel Clamps [E] before facing Bodhi — each clamp charges +30% HUKUM and breaks his escape plan.',
+    allowedSpeakers: ['tiger', 'mathew', 'bodhi', 'kantha'],
     cinemaBanner: {
-      supertitle: 'ACT 05 // MOHANLAL CAMEO + GRAND FINALE [3]',
+      supertitle: 'ACT 05 // MATHEW INTERCEPT + GRAND FINALE [3]',
       headline: 'CHECKMATE AT DABOLIM AIRSTRIP',
-      quote: '"Nammude vintage Mercedes ivide ethi, Tiger!"'
+      quote: '"Nammude vintage sedan tarmac-la ethi, Tiger!"',
+      portraitKey: 'mathew'
     },
     allyName: 'Mathew [3]',
-    allyDescription: 'Mathew drifts onto the tarmac in his black sedan with sniper cover & cigar-drop mayhem.',
-    bossName: 'BODHI KALPAK (S.J. Suryah)',
+    allyDescription: 'Mathew drifts onto the tarmac in his vintage black sedan with sniper cover & mayhem.',
+    bossName: 'BODHI KALPAK (Syndicate Heir)',
     bossPortraitKey: 'bodhi',
+    antagonistPortraitKey: 'bodhi',
     sabotageLabel: 'Jet Wheel Clamp',
     parTimeMs: 120000,
     enemyCount: 7,
     stealthViji: false,
     beats: {
       intro: {
+        id: 'act5_intro',
+        actId: 5,
+        sceneId: 'runway_climax',
+        trigger: 'intro',
+        speakerId: 'mathew',
         speaker: 'MATHEW',
         roleTitle: 'MATHEW • KOCHI DON [PRESS 3]',
         portraitKey: 'mathew',
-        tanglish: 'Tiger! Nammude vintage car tarmac-la ready [3]. Aa private jet-nte wheel clamps udachu [E] — Bodhi parakkakoodathu!',
-        english: 'Tiger! My vintage sedan is primed on the runway [3]. Smash those two jet wheel clamps [E] so Bodhi never leaves the ground!'
+        tanglish: 'Tiger! Nammude vintage car Dabolim tarmac-la ready [3]. Aa private jet-nte rendu wheel clamps udachu [E] — Bodhi parakkakoodathu!',
+        english: 'Tiger! My vintage sedan is primed on Dabolim Runway [3]. Smash both jet wheel clamps [E] so Bodhi never leaves the tarmac!'
+      },
+      objectiveProgress: {
+        id: 'act5_progress',
+        actId: 5,
+        sceneId: 'runway_climax',
+        trigger: 'objectiveProgress',
+        speakerId: 'bodhi',
+        speaker: 'BODHI KALPAK',
+        roleTitle: 'BODHI KALPAK • BY THE ESCAPE JET',
+        portraitKey: 'bodhi',
+        tanglish: 'DEI!! Oru wheel clamp udachittaanaa?! Runway snipers — avan innoru clamp-ah thoda munna sudunga da!',
+        english: 'HEY!! He shattered one wheel clamp?! Runway snipers — drop him before he touches the second clamp!'
       },
       twist: {
+        id: 'act5_twist',
+        actId: 5,
+        sceneId: 'runway_climax',
+        trigger: 'twist',
+        speakerId: 'bodhi',
         speaker: 'BODHI KALPAK',
-        roleTitle: 'BODHI KALPAK • SYNDICATE HEIR',
+        roleTitle: 'BODHI KALPAK • JET GROUNDED',
         portraitKey: 'bodhi',
         tanglish: 'EN FLIGHT-AH LOCK PANNITIYAA THAATHA?! Nee Tiger-na... Innaiku un kathaiku climax naan eludharaen!',
         english: 'YOU GROUNDED MY ESCAPE JET?! You think you’re the Tiger?! Then I’ll write your climax right on this tarmac!'
       },
+      bossTaunt: {
+        id: 'act5_boss_taunt',
+        actId: 5,
+        sceneId: 'runway_climax',
+        trigger: 'bossTaunt',
+        speakerId: 'bodhi',
+        speaker: 'BODHI KALPAK',
+        roleTitle: 'BODHI KALPAK • UNHINGED ON THE TARMAC',
+        portraitKey: 'bodhi',
+        tanglish: 'AHAHAHA! Kalpak empire oru flight-la mudiyathu Jailer! Un specs-ah udachu intha runway-la poduraen!',
+        english: 'HAHAHA! The Kalpak empire does not end on one runway, Jailer! I will shatter those shades on this tarmac!'
+      },
+      cameo: {
+        id: 'act5_cameo',
+        actId: 5,
+        sceneId: 'runway_climax',
+        trigger: 'cameo',
+        speakerId: 'mathew',
+        speaker: 'MATHEW',
+        roleTitle: 'MATHEW • VINTAGE SEDAN INTERCEPT',
+        portraitKey: 'mathew',
+        tanglish: 'Runway clear aakkam, Tiger! Nammude boys sniper cover eduthu — Bodhi-kku escape illa!',
+        english: 'Clearing the tarmac, Tiger! My crew has sniper cover locked — Bodhi is going nowhere!'
+      },
       hukum: {
+        id: 'act5_hukum',
+        actId: 5,
+        sceneId: 'runway_climax',
+        trigger: 'hukum',
+        speakerId: 'tiger',
         speaker: 'TIGER',
         roleTitle: 'SUPERSTAR RAJINIKANTH • TIGER KA HUKUM',
         portraitKey: 'tiger',
@@ -337,13 +778,35 @@ export const JAILER_SEQUENCES: SequenceConfig[] = [
         english: 'From Tihar Prison to Dabolim Runway... there is only one Tiger. HUKUM!'
       },
       victory: {
+        id: 'act5_victory',
+        actId: 5,
+        sceneId: 'runway_climax',
+        trigger: 'victory',
+        speakerId: 'tiger',
         speaker: 'TIGER',
         roleTitle: 'MUTHUVEL PANDIAN • CHAKRI CHECKMATED',
         portraitKey: 'tiger',
-        tanglish: 'Bodhi mudinjathu... Chakri Kalpak checkmate! Aana balcony-la irundha Kantha enga ponaa?',
-        english: 'Bodhi is down... Chakri Kalpak is checkmated! Wait — where did Kantha vanish to?'
+        tanglish: 'Bodhi mudinjathu... Chakri Kalpak checkmate! Aana Goa balcony-la irundha Kantha enga ponaa?',
+        english: 'Bodhi is down and Chakri Kalpak is checkmated! Wait — where did Kantha vanish to?'
+      },
+      busted: {
+        id: 'act5_busted',
+        actId: 5,
+        sceneId: 'runway_climax',
+        trigger: 'busted',
+        speakerId: 'bodhi',
+        speaker: 'BODHI KALPAK',
+        roleTitle: 'BODHI KALPAK • TAKEOFF CLEARED',
+        portraitKey: 'bodhi',
+        tanglish: 'Appa, jet-la erunga! Tiger-oda hukum Dabolim tarmac-laye mudinju pochu!',
+        english: 'Father, board the jet! The Tiger’s decree ended right here on Dabolim Runway!'
       },
       epilogue: {
+        id: 'act5_epilogue',
+        actId: 5,
+        sceneId: 'runway_climax',
+        trigger: 'epilogue',
+        speakerId: 'kantha',
         speaker: 'KANTHA KALPAK',
         roleTitle: 'KANTHA KALPAK • INCOMING CALL (JAILER 3 TEASER)',
         portraitKey: 'kantha',

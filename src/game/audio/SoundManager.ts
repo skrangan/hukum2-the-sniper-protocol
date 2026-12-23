@@ -1,4 +1,4 @@
-// Dynamic Web Audio API Cinematic Sound Engine for HUKUM 2: The Sniper Protocol
+// Dynamic Web Audio API Cinematic Sound Engine for HUKUM 2: Jailer 2
 // Delivers realistic Anirudh-style mass brass/bass score, ambient atmospheric soundscapes,
 // and contextual physics/weapon/UI sound effects with independent Music & SFX controls.
 

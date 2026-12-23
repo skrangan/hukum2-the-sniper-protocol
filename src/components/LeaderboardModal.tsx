@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Trophy, X, Award, RefreshCw } from 'lucide-react';
 import { ApiClient } from '../api/client';
+import { CharacterPortrait } from './CharacterPortrait';
 
 interface LeaderboardModalProps {
   isOpen: boolean;
@@ -92,9 +93,11 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
                   }`}>
                     #{idx + 1}
                   </span>
-                  <img
-                    src={entry.avatar_url || 'https://api.dicebear.com/7.x/bottts/svg?seed=' + entry.id}
-                    alt="avatar"
+                  <CharacterPortrait
+                    portraitKey="tiger"
+                    customSrc={entry.avatar_url || null}
+                    alt={`${entry.display_name || 'Operative'} avatar`}
+                    fallbackLabel={entry.display_name || 'OP'}
                     className="w-8 h-8 rounded-full border border-slate-700"
                   />
                   <div>

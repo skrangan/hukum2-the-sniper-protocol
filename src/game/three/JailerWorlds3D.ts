@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createTacticalBadge } from './JailerCharacters3D';
 import {
   createAsphaltTexture,
   createAwningStripeTexture,
@@ -34,6 +35,8 @@ export interface SabotageNode {
   done: boolean;
   group: THREE.Group;
   beacon: THREE.Mesh;
+  pillar: THREE.Mesh;
+  markerSprite: THREE.Sprite;
 }
 
 export interface ExplosiveBarrel {
@@ -132,21 +135,38 @@ function addSabotageNode(
   propMesh.castShadow = true;
 
   const beacon = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.26, 0),
+    new THREE.OctahedronGeometry(0.3, 0),
     new THREE.MeshBasicMaterial({ color: 0xfacc15 })
   );
-  beacon.position.y = isCoconut ? 1.15 : 1.55;
+  beacon.position.y = isCoconut ? 1.25 : 1.65;
+
+  const pillar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.24, 5.8, 12, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    })
+  );
+  pillar.position.y = 2.95;
 
   const halo = new THREE.Mesh(
-    new THREE.RingGeometry(0.75, 1.0, 24),
-    new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+    new THREE.RingGeometry(0.75, 1.05, 24),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
   );
   halo.rotation.x = -Math.PI / 2;
   halo.position.y = 0.04;
 
-  group.add(propMesh, beacon, halo);
+  const shortTag = label.length > 22 ? label.slice(0, 22) : label;
+  const markerSprite = createTacticalBadge(`[E] ${shortTag}`, '#facc15');
+  markerSprite.position.set(0, isCoconut ? 2.1 : 2.55, 0);
+  markerSprite.scale.set(2.5, 0.48, 1);
+
+  group.add(propMesh, beacon, pillar, halo, markerSprite);
   arenaGroup.add(group);
-  nodes.push({ id, label, pos, done: false, group, beacon });
+  nodes.push({ id, label, pos, done: false, group, beacon, pillar, markerSprite });
 }
 
 function addFuelBarrel(

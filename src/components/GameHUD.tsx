@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Crosshair,
   Flame,
@@ -13,12 +13,16 @@ import {
   Eye,
   Compass,
   Trophy,
-  ShieldCheck
+  ShieldCheck,
+  Target,
+  CheckCircle2,
+  Circle,
+  X
 } from 'lucide-react';
 import { CreedEngineState } from '../game/three/JailerCreedEngine3D';
 import { SequenceConfig, DialogueBeat } from '../data/campaignData';
 import { UserProfile } from '../api/client';
-import { assetUrl, PORTRAIT_FILES } from '../utils/assets';
+import { CharacterPortrait } from './CharacterPortrait';
 
 interface GameHUDProps {
   sequence: SequenceConfig;
@@ -41,6 +45,13 @@ interface GameHUDProps {
   onRestart: () => void;
 }
 
+const ONBOARDING_STEPS = [
+  'Move with WASD & drag/click to orbit camera',
+  'Strike [Click], Aim [R-Click], or toss Cigar [Q] at fuel barrels',
+  'Follow gold beacon & sabotage Radio Crate [E] on north deck',
+  'Trigger 360° HUKUM [R] at 100% & defeat Captain Raju'
+];
+
 export const GameHUD: React.FC<GameHUDProps> = ({
   sequence,
   state,
@@ -61,11 +72,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onOpenAudio,
   onRestart
 }) => {
-  const portraitSrc = dialogue
-    ? assetUrl(PORTRAIT_FILES[dialogue.portraitKey] || PORTRAIT_FILES.tiger)
-    : assetUrl(PORTRAIT_FILES.tiger);
-
+  const [tutorialDismissed, setTutorialDismissed] = useState(false);
   const hukumReady = state.hukumCharge >= 100;
+  const showOnboarding =
+    sequence.id === 1 &&
+    !tutorialDismissed &&
+    state.tutorialStep < ONBOARDING_STEPS.length &&
+    (state.phase === 'PLAYING' || state.phase === 'HUKUM_OVERDRIVE');
 
   return (
     <>
@@ -81,14 +94,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </a>
 
           <div className="flex items-center gap-2 min-w-0">
-            <img
-              src={assetUrl(PORTRAIT_FILES.poster)}
-              alt="HUKUM 2"
-              className="w-8 h-8 rounded-lg object-cover object-top border border-amber-400/50 hidden sm:block shrink-0"
+            <CharacterPortrait
+              portraitKey="tiger"
+              className="w-8 h-8 rounded-lg border border-amber-400/50 hidden sm:block"
             />
             <div className="min-w-0">
               <div className="text-xs sm:text-sm font-black tracking-wider text-amber-400 uppercase font-display truncate">
-                JAILER 2 <span className="text-white">SUPERSTAR</span>
+                HUKUM 2 <span className="text-white">· JAILER 2</span>
               </div>
               <div className="text-[10px] font-mono text-stone-400 truncate">
                 {sequence.seqLabel}: {sequence.title}
@@ -104,7 +116,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-bold text-amber-300 transition"
           >
             <Map className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Sequences</span>
+            <span className="hidden sm:inline">Acts (1–5)</span>
           </button>
 
           <button
@@ -131,7 +143,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             type="button"
             onClick={onRestart}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-bold text-stone-200 transition"
-            title="Restart Sequence"
+            title="Restart Act"
+            aria-label="Restart Act"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
@@ -149,7 +162,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       </header>
 
-      {/* Top-Left Telemetry & Stealth State */}
+      {/* Top-Left Telemetry, Active Quest & Combo State */}
       <div className="pointer-events-none absolute top-16 left-3 sm:left-5 z-20 w-64 sm:w-80 space-y-2">
         <div className="bg-slate-950/88 backdrop-blur-xl border border-white/10 rounded-2xl p-3 shadow-xl space-y-2">
           <div className="flex items-center justify-between">
@@ -173,10 +186,28 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <span className="text-xs font-mono font-bold text-amber-400">{state.score.toLocaleString()} PTS</span>
           </div>
 
-          {/* Composure */}
+          {/* Live Active Objective Guidance */}
+          <div
+            data-testid="hud-active-objective"
+            className="px-2.5 py-1.5 rounded-xl bg-amber-500/12 border border-amber-400/35 flex items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Target className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="text-[11px] font-mono font-bold text-amber-100 truncate">
+                {state.activeObjectiveText}
+              </span>
+            </div>
+            {state.objectiveDistanceM !== null && state.objectiveDistanceM > 0 && (
+              <span className="text-[10px] font-mono font-black text-amber-300 shrink-0">
+                {state.objectiveDistanceM}m
+              </span>
+            )}
+          </div>
+
+          {/* Composure / HP */}
           <div>
             <div className="flex justify-between text-[10px] font-mono uppercase mb-0.5">
-              <span className="text-stone-300 font-bold">Synchronization / HP</span>
+              <span className="text-stone-300 font-bold">Composure / HP</span>
               <span className={state.composure < 35 ? 'text-red-400 font-bold' : 'text-emerald-400 font-bold'}>
                 {Math.round(state.composure)}%
               </span>
@@ -211,6 +242,22 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
           </div>
 
+          {/* Live Aura Combo Streak */}
+          {state.comboCount > 0 && (
+            <div className="pt-1 border-t border-white/10">
+              <div className="flex items-center justify-between text-[10px] font-mono font-black uppercase mb-0.5">
+                <span className="text-orange-300">AURA COMBO · {state.comboCount} HIT</span>
+                <span className="text-amber-300">{state.comboMultiplier}x PTS</span>
+              </div>
+              <div className="h-1 rounded-full bg-stone-900 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-400 via-orange-400 to-red-500 transition-all duration-100"
+                  style={{ width: `${state.comboTimerPct}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           {/* Objectives Summary */}
           <div className="flex items-center justify-between text-[10px] font-mono text-stone-300 pt-1 border-t border-white/10">
             <span>Hostiles: <strong className="text-white">{state.aliveEnemies}</strong></span>
@@ -234,7 +281,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
           )}
 
-          {/* Sequence 1 Viji Suspicion */}
+          {/* Act 2 Viji Suspicion */}
           {sequence.stealthViji && (
             <div>
               <div className="flex justify-between text-[10px] font-mono uppercase mb-0.5">
@@ -258,7 +305,50 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         )}
       </div>
 
-      {/* Dynamic Context Action Prompt (Assassin's Creed center-bottom pill) */}
+      {/* Act 1 Interactive Onboarding Checklist (Bottom-Left, above Touch Pad pill) */}
+      {showOnboarding && (
+        <aside
+          aria-label="Act 1 tactical training"
+          className="fixed bottom-20 sm:bottom-16 left-3 sm:left-5 z-25 w-64 sm:w-72 rounded-2xl bg-slate-950/90 backdrop-blur-xl border border-amber-500/35 p-3 shadow-2xl hidden sm:block"
+        >
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[10px] font-mono font-black uppercase tracking-widest text-amber-400">
+              ACT 01 // FIELD ONBOARDING
+            </span>
+            <button
+              type="button"
+              onClick={() => setTutorialDismissed(true)}
+              aria-label="Dismiss onboarding checklist"
+              className="p-0.5 rounded text-stone-400 hover:text-white transition"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <ol className="space-y-1.5 text-[11px] leading-snug">
+            {ONBOARDING_STEPS.map((label, idx) => {
+              const done = state.tutorialStep > idx;
+              const current = state.tutorialStep === idx;
+              return (
+                <li
+                  key={label}
+                  className={`flex items-start gap-1.5 ${
+                    done ? 'text-emerald-300/80 line-through' : current ? 'text-amber-100 font-semibold' : 'text-stone-400'
+                  }`}
+                >
+                  {done ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <Circle className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${current ? 'text-amber-400' : 'text-stone-600'}`} />
+                  )}
+                  <span>{label}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </aside>
+      )}
+
+      {/* Dynamic Context Action Prompt */}
       {state.contextAction && (
         <div className="fixed bottom-40 sm:bottom-28 left-1/2 -translate-x-1/2 z-30">
           <button
@@ -301,7 +391,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       {(state.phase === 'PLAYING' || state.phase === 'HUKUM_OVERDRIVE') && (
         <div className="pointer-events-none fixed top-16 right-3 sm:right-5 z-20 flex flex-col items-center">
           <div className="relative w-28 h-28 rounded-full bg-slate-950/90 border-2 border-amber-500/45 shadow-2xl overflow-hidden">
-            <svg viewBox="-20 -20 40 40" className="w-full h-full">
+            <svg viewBox="-20 -20 40 40" className="w-full h-full" aria-hidden="true">
               <circle cx="0" cy="0" r="18" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="0.4" />
               <circle cx="0" cy="0" r="9" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="0.4" />
               <line x1="-20" y1="0" x2="20" y2="0" stroke="rgba(255,255,255,0.06)" strokeWidth="0.3" />
@@ -316,10 +406,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               {state.radar.objectives.map((o, i) => (
                 <rect
                   key={`o_${i}`}
-                  x={o.x - 1.1}
-                  y={o.z - 1.1}
-                  width="2.2"
-                  height="2.2"
+                  x={o.x - 1.25}
+                  y={o.z - 1.25}
+                  width="2.5"
+                  height="2.5"
                   fill="#facc15"
                   transform={`rotate(45 ${o.x} ${o.z})`}
                 />
@@ -353,17 +443,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       )}
 
-      {/* Dialogue Banner */}
+      {/* Scene-Validated Dialogue Banner */}
       {dialogue && (
         <div
           onClick={onDismissDialogue}
           className="cursor-pointer fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-xl"
         >
-          <div className="bg-slate-950/90 backdrop-blur-xl border border-amber-500/40 rounded-2xl p-3 flex items-center gap-3 shadow-2xl">
-            <img
-              src={portraitSrc}
-              alt={dialogue.speaker}
-              className="w-12 h-12 rounded-xl object-cover object-top border border-amber-400/60 shrink-0"
+          <div className="bg-slate-950/92 backdrop-blur-xl border border-amber-500/45 rounded-2xl p-3 flex items-center gap-3 shadow-2xl">
+            <CharacterPortrait
+              portraitKey={dialogue.portraitKey}
+              className="w-12 h-12 rounded-xl border border-amber-400/60"
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-widest text-amber-400">
@@ -391,7 +480,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               ? 'bg-cyan-500 border-cyan-300 text-slate-950'
               : 'bg-stone-900 hover:bg-stone-800 border-white/10 text-cyan-300'
           }`}
-          title="Tiger Instinct (Eagle Vision) [V]"
+          title="Tiger Instinct (Tactical Vision) [V]"
         >
           <Compass className="w-4 h-4" />
           <span className="hidden sm:inline">[V] Instinct</span>

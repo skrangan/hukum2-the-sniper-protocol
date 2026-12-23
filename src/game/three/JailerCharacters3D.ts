@@ -669,28 +669,70 @@ export function createEnemyCharacter(
       ? 0x064e3b // sniper tactical coat
       : 0x991b1b; // cartel enforcer crimson shirt
 
-  const topMat = new THREE.MeshStandardMaterial({ color: outfitHex, roughness: 0.55 });
+  const isKantha = kind === 'kantha';
+  const topMat = new THREE.MeshStandardMaterial({
+    color: isKantha ? 0x111827 : outfitHex,
+    roughness: 0.55
+  });
   const legMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.65 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.88, roughness: 0.22 });
 
-  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.2, 12), legMat);
-  hips.add(pelvis);
+  if (isKantha) {
+    const sareeMat = new THREE.MeshStandardMaterial({ color: 0x881337, roughness: 0.48 });
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.36, 1.02, 18), sareeMat);
+    skirt.position.y = -0.36;
+    hips.add(skirt);
 
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.6, 12), topMat);
-  chest.scale.set(isBoss ? 1.24 : 1.1, 1, 0.76);
-  chest.position.y = 0.43;
-  torso.add(chest);
+    const goldHem = new THREE.Mesh(new THREE.CylinderGeometry(0.355, 0.37, 0.14, 18), goldMat);
+    goldHem.position.y = -0.82;
+    hips.add(goldHem);
+
+    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.19, 0.54, 16), topMat);
+    chest.scale.set(1.02, 1, 0.72);
+    chest.position.y = 0.4;
+    torso.add(chest);
+
+    const pallu = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.64, 0.26), sareeMat);
+    pallu.position.set(-0.07, 0.36, 0.02);
+    pallu.rotation.z = 0.24;
+    torso.add(pallu);
+
+    const necklace = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.016, 8, 20), goldMat);
+    necklace.rotation.x = Math.PI / 2.2;
+    necklace.position.set(0, 0.68, 0.05);
+    torso.add(necklace);
+  } else {
+    const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.2, 12), legMat);
+    hips.add(pelvis);
+
+    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.6, 12), topMat);
+    chest.scale.set(isBoss ? 1.24 : 1.1, 1, 0.76);
+    chest.position.y = 0.43;
+    torso.add(chest);
+  }
 
   const head = new THREE.Group();
-  head.position.set(0, 0.82, 0.02);
+  head.position.set(0, isKantha ? 0.76 : 0.82, 0.02);
   torso.add(head);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 16), skinMat);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(isKantha ? 0.16 : 0.17, 16, 16), skinMat);
   skull.position.y = 0.14;
   const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.18, 16, 16, 0, Math.PI * 2, 0, Math.PI * 0.54),
+    new THREE.SphereGeometry(isKantha ? 0.17 : 0.18, 16, 16, 0, Math.PI * 2, 0, Math.PI * 0.54),
     darkHair
   );
   hair.position.set(0, 0.17, -0.02);
   head.add(skull, hair);
+
+  if (isKantha) {
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 14), darkHair);
+    bun.position.set(0, 0.14, -0.15);
+    const bindi = new THREE.Mesh(
+      new THREE.SphereGeometry(0.018, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0x991b1b })
+    );
+    bindi.position.set(0, 0.185, 0.158);
+    head.add(bun, bindi);
+  }
 
   if (kind === 'bodhi') {
     const shades = buildGoldAviators();
@@ -699,10 +741,10 @@ export function createEnemyCharacter(
   }
 
   const armL = new THREE.Group();
-  armL.position.set(-0.3, 0.66, 0);
+  armL.position.set(isKantha ? -0.24 : -0.3, isKantha ? 0.61 : 0.66, 0);
   torso.add(armL);
   const armR = new THREE.Group();
-  armR.position.set(0.3, 0.66, 0);
+  armR.position.set(isKantha ? 0.24 : 0.3, isKantha ? 0.61 : 0.66, 0);
   torso.add(armR);
   const forearmL = new THREE.Group();
   forearmL.position.y = -0.26;
@@ -715,37 +757,47 @@ export function createEnemyCharacter(
     [armL, forearmL],
     [armR, forearmR]
   ]) {
-    const uMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.062, 0.28, 10), topMat);
+    const uMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(isKantha ? 0.056 : 0.07, isKantha ? 0.05 : 0.062, 0.28, 10),
+      topMat
+    );
     uMesh.position.y = -0.13;
-    const fMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.26, 10), skinMat);
+    const fMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(isKantha ? 0.046 : 0.056, isKantha ? 0.04 : 0.048, 0.26, 10),
+      skinMat
+    );
     fMesh.position.y = -0.13;
     upper.add(uMesh);
     fore.add(fMesh);
   }
 
-  // Weapon held in right hand
-  const weaponColor = isBoss ? 0xfacc15 : kind === 'sniper' ? 0x10b981 : 0x94a3b8;
-  const weaponLen = kind === 'sniper' ? 0.92 : isBoss ? 0.68 : 0.52;
-  const weapon = new THREE.Mesh(
-    new THREE.BoxGeometry(0.03, 0.08, weaponLen),
-    new THREE.MeshStandardMaterial({ color: weaponColor, metalness: 0.85, roughness: 0.2 })
-  );
-  weapon.position.set(0, -0.28, weaponLen * 0.45);
-  forearmR.add(weapon);
+  // Weapon held in right hand (strategist Kantha & unarmed NPCs do not carry a thug weapon)
+  if (!isKantha) {
+    const weaponColor = isBoss ? 0xfacc15 : kind === 'sniper' ? 0x10b981 : 0x94a3b8;
+    const weaponLen = kind === 'sniper' ? 0.92 : isBoss ? 0.68 : 0.52;
+    const weapon = new THREE.Mesh(
+      new THREE.BoxGeometry(0.03, 0.08, weaponLen),
+      new THREE.MeshStandardMaterial({ color: weaponColor, metalness: 0.85, roughness: 0.2 })
+    );
+    weapon.position.set(0, -0.28, weaponLen * 0.45);
+    forearmR.add(weapon);
+  }
 
   const legL = new THREE.Group();
   legL.position.set(-0.12, 0, 0);
   const legR = new THREE.Group();
   legR.position.set(0.12, 0, 0);
   hips.add(legL, legR);
-  for (const grp of [legL, legR]) {
-    const lMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.072, 0.82, 10), legMat);
-    lMesh.position.y = -0.43;
-    grp.add(lMesh);
+  if (!isKantha) {
+    for (const grp of [legL, legR]) {
+      const lMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.072, 0.82, 10), legMat);
+      lMesh.position.y = -0.43;
+      grp.add(lMesh);
+    }
   }
 
   if (badgeText) {
-    const badge = createTacticalBadge(badgeText, isBoss ? '#ef4444' : '#f59e0b');
+    const badge = createTacticalBadge(badgeText, isBoss ? '#ef4444' : isKantha ? '#f43f5e' : '#f59e0b');
     badge.position.set(0, 2.38, 0);
     root.add(badge);
   }

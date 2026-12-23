@@ -2,7 +2,15 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { JAILER_SEQUENCES, SequenceConfig, DialogueBeat, PortraitKey } from '../../data/campaignData';
+import {
+  ActId,
+  JAILER_SEQUENCES,
+  SequenceConfig,
+  DialogueBeat,
+  DialogueTrigger,
+  PortraitKey
+} from '../../data/campaignData';
+import { resolveValidatedBeat } from '../../data/dialogueValidator';
 import { soundManager } from '../audio/SoundManager';
 import {
   HumanRig,
@@ -18,6 +26,88 @@ import {
   ExplosiveBarrel,
   buildActWorld
 } from './JailerWorlds3D';
+
+interface ActDifficultyProfile {
+  thugHp: number;
+  sniperHp: number;
+  bossHp: number;
+  enemySpeed: number;
+  bossSpeed: number;
+  awarenessRate: number;
+  sniperLockSec: number;
+  sniperDamage: number;
+  meleeDamage: number;
+  bossDamage: number;
+  attackCooldownSec: number;
+}
+
+const ACT_DIFFICULTY: Record<ActId, ActDifficultyProfile> = {
+  1: {
+    thugHp: 85,
+    sniperHp: 65,
+    bossHp: 210,
+    enemySpeed: 2.6,
+    bossSpeed: 3.9,
+    awarenessRate: 30,
+    sniperLockSec: 3.4,
+    sniperDamage: 16,
+    meleeDamage: 10,
+    bossDamage: 16,
+    attackCooldownSec: 2.35
+  },
+  2: {
+    thugHp: 95,
+    sniperHp: 70,
+    bossHp: 240,
+    enemySpeed: 2.8,
+    bossSpeed: 4.1,
+    awarenessRate: 36,
+    sniperLockSec: 3.1,
+    sniperDamage: 18,
+    meleeDamage: 12,
+    bossDamage: 18,
+    attackCooldownSec: 2.15
+  },
+  3: {
+    thugHp: 110,
+    sniperHp: 80,
+    bossHp: 270,
+    enemySpeed: 3.0,
+    bossSpeed: 4.35,
+    awarenessRate: 44,
+    sniperLockSec: 2.7,
+    sniperDamage: 21,
+    meleeDamage: 14,
+    bossDamage: 22,
+    attackCooldownSec: 1.95
+  },
+  4: {
+    thugHp: 125,
+    sniperHp: 90,
+    bossHp: 320,
+    enemySpeed: 3.15,
+    bossSpeed: 4.5,
+    awarenessRate: 50,
+    sniperLockSec: 2.4,
+    sniperDamage: 24,
+    meleeDamage: 16,
+    bossDamage: 24,
+    attackCooldownSec: 1.8
+  },
+  5: {
+    thugHp: 135,
+    sniperHp: 95,
+    bossHp: 380,
+    enemySpeed: 3.3,
+    bossSpeed: 4.75,
+    awarenessRate: 55,
+    sniperLockSec: 2.15,
+    sniperDamage: 26,
+    meleeDamage: 18,
+    bossDamage: 26,
+    attackCooldownSec: 1.65
+  }
+};
 
 export type EnginePhase =
   | 'BRIEFING'
@@ -64,6 +154,13 @@ export interface CreedEngineState {
   sabotageTotal: number;
   bossName?: string;
   bossHp: number;
+  comboCount: number;
+  comboMultiplier: number;
+  comboTimerPct: number;
+  maxCombo: number;
+  activeObjectiveText: string;
+  objectiveDistanceM: number | null;
+  tutorialStep: number;
   contextAction: { key: string; label: string; tone: 'gold' | 'crimson' | 'cyan' } | null;
   targetLockKind: 'none' | 'body' | 'head' | 'boss';
   headshots: number;
@@ -83,6 +180,7 @@ export interface MissionSummary {
   actId: number;
   title: string;
   victory: boolean;
+  bustedByViji?: boolean;
   reason?: string;
   score: number;
   stars: number;
@@ -90,6 +188,7 @@ export interface MissionSummary {
   headshots: number;
   assassinations: number;
   parries: number;
+  maxCombo: number;
   accuracy: number;
 }
 
@@ -213,7 +312,11 @@ export class JailerCreedEngine3D {
   private hukumTimer = 0;
   private hitStopTimer = 0;
   private regenTimer = 0;
+  private comboTimer = 0;
+  private readonly comboWindowSec = 6.5;
   private twistShown = false;
+  private progressBeatShown = false;
+  private bossTauntShown = false;
   private isDisposed = false;
   private lastNotifyTime = 0;
 
@@ -244,6 +347,13 @@ export class JailerCreedEngine3D {
     sabotageDone: 0,
     sabotageTotal: 1,
     bossHp: 0,
+    comboCount: 0,
+    comboMultiplier: 1,
+    comboTimerPct: 0,
+    maxCombo: 0,
+    activeObjectiveText: 'Smash Syndicate Radio Crate [E]',
+    objectiveDistanceM: null,
+    tutorialStep: 0,
     contextAction: null,
     targetLockKind: 'none',
     headshots: 0,
@@ -258,6 +368,104 @@ export class JailerCreedEngine3D {
     cinemaBanner: null,
     radar: { playerX: 0, playerZ: 14, playerYaw: 0, enemies: [], objectives: [], barrels: [] }
   };
+
+  private getDifficulty(): ActDifficultyProfile {
+    return ACT_DIFFICULTY[this.currentSeq.id] || ACT_DIFFICULTY[1];
+  }
+
+  private emitValidatedDialogue(trigger: DialogueTrigger, durationMs = 5800): DialogueBeat | null {
+    const beat = resolveValidatedBeat(this.currentSeq, trigger);
+    if (beat && this.onDialogueBeat) {
+      this.onDialogueBeat(beat, durationMs);
+    }
+    return beat;
+  }
+
+  private registerComboAction(): number {
+    this.state.comboCount += 1;
+    this.state.maxCombo = Math.max(this.state.maxCombo, this.state.comboCount);
+    this.comboTimer = this.comboWindowSec;
+    this.state.comboMultiplier = Math.min(3, Number((1 + Math.floor(this.state.comboCount / 2) * 0.5).toFixed(1)));
+    this.state.comboTimerPct = 100;
+    return this.state.comboMultiplier;
+  }
+
+  private resetCombo() {
+    if (this.state.comboCount > 0) {
+      this.state.comboCount = 0;
+      this.state.comboMultiplier = 1;
+      this.state.comboTimerPct = 0;
+      this.comboTimer = 0;
+    }
+  }
+
+  private advanceTutorial(minStep: number) {
+    if (this.currentSeq.id !== 1) return;
+    if (this.state.tutorialStep < minStep) {
+      this.state.tutorialStep = minStep;
+    }
+  }
+
+  private refreshQuestGuidance() {
+    const pPos = this.tigerRig?.root?.position;
+    if (!pPos) return;
+
+    const pendingNodes = this.worldData.sabotageNodes.filter((n) => !n.done);
+    if (pendingNodes.length > 0) {
+      const nearest = pendingNodes.sort((a, b) => a.pos.distanceTo(pPos) - b.pos.distanceTo(pPos))[0];
+      const dist = Math.round(nearest.pos.distanceTo(pPos));
+      const remainingSuffix =
+        pendingNodes.length > 1 ? ` (${this.state.sabotageDone}/${this.state.sabotageTotal})` : '';
+      this.state.activeObjectiveText = `Sabotage ${nearest.label} [E]${remainingSuffix}`;
+      this.state.objectiveDistanceM = dist;
+      return;
+    }
+
+    const aliveBoss = this.enemies.find((e) => e.alive && e.isBoss);
+    if (aliveBoss) {
+      const dist = Math.round(aliveBoss.rig.root.position.distanceTo(pPos));
+      this.state.activeObjectiveText = `Defeat ${this.currentSeq.bossName || 'Act Boss'}`;
+      this.state.objectiveDistanceM = dist;
+      return;
+    }
+
+    const aliveHostiles = this.enemies.filter((e) => e.alive);
+    if (aliveHostiles.length > 0) {
+      const nearest = aliveHostiles.sort(
+        (a, b) => a.rig.root.position.distanceTo(pPos) - b.rig.root.position.distanceTo(pPos)
+      )[0];
+      const dist = Math.round(nearest.rig.root.position.distanceTo(pPos));
+      this.state.activeObjectiveText = `Eliminate remaining hostiles (${aliveHostiles.length} left)`;
+      this.state.objectiveDistanceM = dist;
+      return;
+    }
+
+    this.state.activeObjectiveText = 'Act objectives complete!';
+    this.state.objectiveDistanceM = 0;
+  }
+
+  private checkVictoryCondition() {
+    if (this.state.phase === 'VICTORY' || this.state.phase === 'BUSTED') return;
+    const sabotageComplete = this.state.sabotageDone >= this.state.sabotageTotal;
+    const bossAlive = this.enemies.some((e) => e.alive && e.isBoss);
+    const combatCleared = this.state.aliveEnemies === 0 || (!bossAlive && Boolean(this.currentSeq.bossName) && this.state.aliveEnemies <= 1);
+
+    if (combatCleared && sabotageComplete) {
+      this.enemies.forEach((rem) => {
+        if (rem.alive) {
+          rem.alive = false;
+          rem.ragdollVel.set(0, 4, 0);
+          if (rem.laserLine) this.scene.remove(rem.laserLine);
+        }
+      });
+      this.state.aliveEnemies = 0;
+      this.tigerActionMode = 'collar_flick';
+      this.tigerActionTimer = 1.25;
+      this.completeMission();
+    } else if (combatCleared && !sabotageComplete) {
+      this.emitFloat(`AREA CLEAR! SABOTAGE ${this.currentSeq.sabotageLabel.toUpperCase()} [E]`, 'gold');
+    }
+  }
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -327,6 +535,9 @@ export class JailerCreedEngine3D {
     const seq = JAILER_SEQUENCES.find((s) => s.id === seqId) || JAILER_SEQUENCES[0];
     this.currentSeq = seq;
     this.twistShown = false;
+    this.progressBeatShown = false;
+    this.bossTauntShown = false;
+    this.comboTimer = 0;
     this.tigerVelY = 0;
     this.tigerOnGround = true;
     this.vaultArc = null;
@@ -368,6 +579,13 @@ export class JailerCreedEngine3D {
       sabotageTotal: this.worldData.sabotageNodes.length,
       bossName: seq.bossName,
       bossHp: seq.bossName ? 100 : 0,
+      comboCount: 0,
+      comboMultiplier: 1,
+      comboTimerPct: 0,
+      maxCombo: 0,
+      activeObjectiveText: `Sabotage ${seq.sabotageLabel} [E]`,
+      objectiveDistanceM: null,
+      tutorialStep: seq.id === 1 ? 0 : 4,
       contextAction: null,
       targetLockKind: 'none',
       headshots: 0,
@@ -379,8 +597,10 @@ export class JailerCreedEngine3D {
       allyReady: Boolean(seq.allyName),
       sniperThreatActive: false,
       letterboxActive: autoStart,
-      cinemaBanner: autoStart ? { ...seq.cinemaBanner, portraitKey: 'tiger' } : null
+      cinemaBanner: autoStart ? { ...seq.cinemaBanner } : null
     };
+
+    this.refreshQuestGuidance();
 
     if (autoStart) {
       this.beginIntroWalk();
@@ -398,13 +618,13 @@ export class JailerCreedEngine3D {
     this.state.phase = 'INTRO_WALK';
     this.cutsceneTimer = 2.2;
     this.state.letterboxActive = true;
-    this.state.cinemaBanner = { ...this.currentSeq.cinemaBanner, portraitKey: 'tiger' };
+    this.state.cinemaBanner = { ...this.currentSeq.cinemaBanner };
     this.startTimeMs = Date.now();
     this.tigerRig.root.position.set(0, 0, 15.2);
     this.tigerRig.root.rotation.set(0, Math.PI, 0);
     soundManager.setTheme(this.currentSeq.id === 4 ? 'carnival' : 'stealth');
     soundManager.startCinematicBgm();
-    if (this.onDialogueBeat) this.onDialogueBeat(this.currentSeq.beats.intro, 6000);
+    this.emitValidatedDialogue('intro', 6000);
     this.notifyState(true);
   }
 
@@ -714,7 +934,10 @@ export class JailerCreedEngine3D {
     }
 
     this.scene.add(rig.root);
-    const maxHp = opts.hp || (opts.isSniper ? 75 : 100);
+    const diff = this.getDifficulty();
+    const maxHp = opts.isBoss
+      ? diff.bossHp
+      : opts.hp || (opts.isSniper ? diff.sniperHp : diff.thugHp);
     this.enemies.push({
       id,
       rig,
@@ -729,10 +952,10 @@ export class JailerCreedEngine3D {
       awareness: 0,
       patrolWaypoints: waypoints,
       wpIdx: 0,
-      speed: opts.speed || (opts.isBoss ? 4.3 : 2.9),
+      speed: opts.speed || (opts.isBoss ? diff.bossSpeed : diff.enemySpeed),
       lurePos: null,
       lureTimer: 0,
-      attackCooldown: 1.0,
+      attackCooldown: Math.max(0.8, diff.attackCooldownSec * 0.55),
       windupTimer: 0,
       windupRing,
       visionCone,
@@ -1094,10 +1317,13 @@ export class JailerCreedEngine3D {
     barrel.mesh.visible = false;
     soundManager.playExplosion();
     this.cameraShake = 0.6;
+    this.advanceTutorial(2);
+    const mult = this.registerComboAction();
+    const pts = Math.round(350 * mult);
     this.spawnParticles(barrel.pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 36, [0xf97316, 0xfacc15, 0xef4444, 0xffffff], 11);
     this.spawnRing(barrel.pos.clone().add(new THREE.Vector3(0, 0.12, 0)), 0xf97316, 16);
-    this.emitFloat('BARREL EXPLOSION! +350', 'crimson');
-    this.state.score += 350;
+    this.emitFloat(mult > 1 ? `BARREL EXPLOSION! +${pts} (${mult}x)` : `BARREL EXPLOSION! +${pts}`, 'crimson');
+    this.state.score += pts;
 
     this.enemies.forEach((e) => {
       if (e.alive && e.rig.root.position.distanceTo(barrel.pos) < 5.8) {
@@ -1111,12 +1337,17 @@ export class JailerCreedEngine3D {
     const pPos = this.tigerRig.root.position;
 
     // 1. Check nearby Sabotage / Chain Reaction Node
-    const node = this.worldData.sabotageNodes.find((n) => !n.done && n.pos.distanceTo(pPos) < 3.0);
+    const node = this.worldData.sabotageNodes.find((n) => !n.done && n.pos.distanceTo(pPos) < 3.2);
     if (node) {
       node.done = true;
       node.beacon.visible = false;
+      node.pillar.visible = false;
+      node.markerSprite.visible = false;
       this.state.sabotageDone += 1;
-      this.state.score += 600;
+      this.advanceTutorial(3);
+      const mult = this.registerComboAction();
+      const pts = Math.round(600 * mult);
+      this.state.score += pts;
       this.state.hukumCharge = Math.min(100, this.state.hukumCharge + 30);
 
       if (node.id === 'act2_coconut') {
@@ -1128,16 +1359,26 @@ export class JailerCreedEngine3D {
         soundManager.playExplosion();
         this.spawnParticles(node.pos.clone().add(new THREE.Vector3(0, 1, 0)), 22, [0xf97316, 0xfacc15, 0xffffff], 8);
         this.spawnRing(node.pos.clone().add(new THREE.Vector3(0, 0.15, 0)), 0xf97316, 8);
-        this.emitFloat(`${node.label.toUpperCase()} SABOTAGED! +600`, 'gold');
+        this.emitFloat(
+          mult > 1 ? `${node.label.toUpperCase()} SABOTAGED! +${pts} (${mult}x)` : `${node.label.toUpperCase()} SABOTAGED! +${pts}`,
+          'gold'
+        );
       }
 
       if (!this.twistShown && this.state.sabotageDone >= this.state.sabotageTotal) {
         this.twistShown = true;
-        if (this.onDialogueBeat) this.onDialogueBeat(this.currentSeq.beats.twist, 6000);
+        this.progressBeatShown = true;
+        this.emitValidatedDialogue('twist', 6000);
         if (this.currentSeq.id === 5 && this.worldData.escapeJetGroup) {
           this.worldData.escapeJetGroup.rotation.z = 0.08;
         }
+      } else if (!this.progressBeatShown) {
+        this.progressBeatShown = true;
+        this.emitValidatedDialogue('objectiveProgress', 5600);
       }
+
+      this.refreshQuestGuidance();
+      this.checkVictoryCondition();
       this.notifyState(true);
       return;
     }
@@ -1147,6 +1388,7 @@ export class JailerCreedEngine3D {
     if (candidate) {
       const isAir = pPos.y >= candidate.rig.root.position.y + 1.4;
       this.state.assassinations += 1;
+      this.advanceTutorial(2);
       this.tigerActionMode = 'slash3';
       this.tigerActionTimer = 0.36;
 
@@ -1175,13 +1417,14 @@ export class JailerCreedEngine3D {
       if (attacker.windupRing) (attacker.windupRing.material as THREE.MeshBasicMaterial).opacity = 0;
       attacker.attackCooldown = 2.4;
       this.state.parries += 1;
+      this.advanceTutorial(2);
       this.hitStopTimer = 0.08;
       this.cameraShake = 0.3;
       this.tigerActionMode = 'slash2';
       this.tigerActionTimer = 0.32;
       soundManager.playSpecsClink();
       soundManager.playHeadshotCritical();
-      this.damageEnemy(attacker, attacker.isBoss ? 95 : 130, false, 'COUNTER PARRY');
+      this.damageEnemy(attacker, attacker.isBoss ? 95 : 130, true, 'COUNTER PARRY');
       this.notifyState(true);
     } else {
       this.performMeleeStrike();
@@ -1200,20 +1443,21 @@ export class JailerCreedEngine3D {
     this.state.phase = 'HUKUM_OVERDRIVE';
     this.hukumTimer = 5.4;
     this.specsFlipTimer = 1.15;
+    this.advanceTutorial(4);
     this.state.letterboxActive = true;
+
+    const hukumBeat = this.emitValidatedDialogue('hukum', 4500);
     this.state.cinemaBanner = {
       supertitle: '360° SPECTACLE FLIP',
       headline: 'TIGER KA HUKUM',
-      quote: this.currentSeq.beats.hukum.tanglish,
-      portraitKey: 'tiger'
+      quote: hukumBeat?.tanglish || 'Tiger-oda HUKUM!',
+      portraitKey: hukumBeat?.portraitKey || 'tiger'
     };
     this.cameraShake = 0.45;
     this.bloomPass.strength = 0.72;
     soundManager.playSpecsShakeHit(2);
     soundManager.playSpectacleFlipBassDrop();
     this.emitFloat('360° SPECTACLE FLIP!', 'gold');
-
-    if (this.onDialogueBeat) this.onDialogueBeat(this.currentSeq.beats.hukum, 4500);
 
     const targets = this.enemies.filter((e) => e.alive).slice(0, 2);
     soundManager.playSniperVolley(Math.max(1, targets.length));
@@ -1247,8 +1491,10 @@ export class JailerCreedEngine3D {
       this.activeCameoAlly = null;
     }
 
+    const cameoBeat = this.emitValidatedDialogue('cameo', 5200);
+
     if (this.currentSeq.id === 4) {
-      // Physical Narasimha (Shiva Rajkumar) enters Goa Villa!
+      // Physical Narasimha enters Goa Villa!
       const nara = createAllyCharacter('narasimha');
       nara.root.position.set(-4.0, 0, 14.0);
       nara.root.rotation.y = Math.PI;
@@ -1257,14 +1503,14 @@ export class JailerCreedEngine3D {
       this.activeCameoTimer = 11;
       this.state.composure = Math.min(100, this.state.composure + 30);
       this.state.cinemaBanner = {
-        supertitle: 'CAMEO ENTRY // SHIVA RAJKUMAR',
+        supertitle: 'CAMEO ENTRY // MYSURU BROTHERHOOD',
         headline: 'NARASIMHA STORMS THE VILLA',
-        quote: this.currentSeq.beats.hukum.tanglish,
-        portraitKey: 'narasimha'
+        quote: cameoBeat?.tanglish || 'Kalpak villa innaiku saambal!',
+        portraitKey: cameoBeat?.portraitKey || 'narasimha'
       };
       this.spawnRing(new THREE.Vector3(-4.0, 0.2, 6.0), 0x38bdf8, 16);
     } else {
-      // Physical Mathew (Mohanlal) + Vintage Black Sedan drifts onto Dabolim Runway!
+      // Physical Mathew + Vintage Black Sedan drifts onto Dabolim Runway!
       if (this.worldData.cameoVehicleGroup) {
         this.worldData.cameoVehicleGroup.visible = true;
         this.worldData.cameoVehicleGroup.position.set(-16, 0, 5.5);
@@ -1276,10 +1522,10 @@ export class JailerCreedEngine3D {
       this.activeCameoAlly = mathew;
       this.activeCameoTimer = 11;
       this.state.cinemaBanner = {
-        supertitle: 'CAMEO ENTRY // MOHANLAL',
+        supertitle: 'CAMEO ENTRY // KOCHI INTERCEPT',
         headline: 'MATHEW INTERCEPTS THE RUNWAY',
-        quote: this.currentSeq.beats.intro.tanglish,
-        portraitKey: 'mathew'
+        quote: cameoBeat?.tanglish || 'Runway clear aakkam, Tiger!',
+        portraitKey: cameoBeat?.portraitKey || 'mathew'
       };
       this.spawnRing(mathew.root.position.clone().add(new THREE.Vector3(0, 0.2, 0)), 0xf59e0b, 16);
     }
@@ -1334,6 +1580,7 @@ export class JailerCreedEngine3D {
 
     soundManager.playCoconutKick();
     if (victim) {
+      this.advanceTutorial(2);
       this.hitStopTimer = this.comboStep === 2 ? 0.065 : 0.035;
       const baseDmg = this.comboStep === 2 ? 78 : 52;
       const dmg = this.state.phase === 'HUKUM_OVERDRIVE' ? Math.round(baseDmg * 1.45) : baseDmg;
@@ -1355,7 +1602,7 @@ export class JailerCreedEngine3D {
       this.state.vijiSuspicion = Math.min(100, this.state.vijiSuspicion + 38);
       this.emitFloat('GUNFIRE IN FRONT OF VIJI!', 'crimson');
       if (this.state.vijiSuspicion >= 100) {
-        this.failMission('Viji caught you firing a gun right inside Mylapore Bazaar!');
+        this.failMission('Viji caught you firing a gun right inside Mylapore Bazaar!', true);
         return;
       }
     }
@@ -1377,6 +1624,7 @@ export class JailerCreedEngine3D {
     if (hits.length > 0) {
       const hit = hits[0];
       this.state.shotsHit += 1;
+      this.advanceTutorial(2);
       this.spawnBeam(muzzle, hit.point, 0xfacc15, 110);
       this.spawnParticles(hit.point, 10, [0xfacc15, 0xf97316, 0xffffff], 6);
 
@@ -1415,6 +1663,10 @@ export class JailerCreedEngine3D {
 
     if (enemy.isBoss) {
       this.state.bossHp = Math.max(0, Math.round((enemy.hp / enemy.maxHp) * 100));
+      if (!this.bossTauntShown && enemy.hp > 0 && this.state.bossHp <= 55) {
+        this.bossTauntShown = true;
+        this.emitValidatedDialogue('bossTaunt', 5200);
+      }
     }
 
     if (enemy.hp <= 0) {
@@ -1426,9 +1678,12 @@ export class JailerCreedEngine3D {
       if (enemy.windupRing) enemy.windupRing.visible = false;
       if (enemy.visionCone) enemy.visionCone.visible = false;
 
-      const pts = enemy.isBoss ? 1200 : isCrit ? 350 : 200;
+      const mult = this.registerComboAction();
+      const basePts = enemy.isBoss ? 1200 : isCrit ? 350 : 200;
+      const pts = Math.round(basePts * mult);
       this.state.score += pts;
-      this.state.hukumCharge = Math.min(100, this.state.hukumCharge + (enemy.isBoss ? 40 : 26));
+      const chargeGain = Math.round((enemy.isBoss ? 40 : 26) * (1 + (mult - 1) * 0.25));
+      this.state.hukumCharge = Math.min(100, this.state.hukumCharge + chargeGain);
       this.state.aliveEnemies = this.enemies.filter((e) => e.alive).length;
 
       const away = enemy.rig.root.position.clone().sub(this.tigerRig.root.position).setY(0).normalize();
@@ -1436,25 +1691,18 @@ export class JailerCreedEngine3D {
       enemy.ragdollRot.set((Math.random() - 0.5) * 8, 0, (Math.random() - 0.5) * 8);
 
       this.spawnParticles(enemy.rig.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), 14, [0xfacc15, 0xf97316, 0xef4444], 7);
-      this.emitFloat(`${label} +${pts}`, isCrit ? 'gold' : 'emerald');
+      this.emitFloat(mult > 1 ? `${label} +${pts} (${mult}x)` : `${label} +${pts}`, isCrit ? 'gold' : 'emerald');
 
-      // Check victory & trigger signature Rajini Collar-Flick finish!
-      const bossAlive = this.enemies.some((e) => e.alive && e.isBoss);
-      if (this.state.aliveEnemies === 0 || (enemy.isBoss && !bossAlive && this.state.aliveEnemies <= 1)) {
-        this.enemies.forEach((rem) => {
-          if (rem.alive) {
-            rem.alive = false;
-            rem.ragdollVel.set(0, 4, 0);
-            if (rem.laserLine) this.scene.remove(rem.laserLine);
-          }
-        });
-        this.state.aliveEnemies = 0;
-        this.tigerActionMode = 'collar_flick';
-        this.tigerActionTimer = 1.25;
-        this.completeMission();
+      if (!this.progressBeatShown && this.state.sabotageDone < this.state.sabotageTotal && this.state.aliveEnemies <= this.state.totalEnemies - 1) {
+        this.progressBeatShown = true;
+        this.emitValidatedDialogue('objectiveProgress', 5600);
       }
+
+      this.refreshQuestGuidance();
+      this.checkVictoryCondition();
     } else {
-      const pts = isCrit ? 90 : 40;
+      const mult = isCrit ? this.registerComboAction() : this.state.comboMultiplier;
+      const pts = Math.round((isCrit ? 90 : 40) * mult);
       this.state.score += pts;
       this.state.hukumCharge = Math.min(100, this.state.hukumCharge + 8);
       this.emitFloat(enemy.isBoss ? `${label} (${this.state.bossHp}%)` : `${label} +${pts}`, isCrit ? 'gold' : 'cyan');
@@ -1466,11 +1714,12 @@ export class JailerCreedEngine3D {
     this.state.phase = 'VICTORY';
     this.state.letterboxActive = false;
     this.state.cinemaBanner = null;
+    this.advanceTutorial(4);
     if (document.pointerLockElement === this.renderer.domElement) {
       document.exitPointerLock();
     }
     soundManager.playJailerThemeVictory();
-    if (this.onDialogueBeat) this.onDialogueBeat(this.currentSeq.beats.victory, 6500);
+    this.emitValidatedDialogue('victory', 6500);
 
     const clearTimeMs = Date.now() - this.startTimeMs;
     const accuracy = this.state.shotsFired > 0 ? Math.round((this.state.shotsHit / this.state.shotsFired) * 100) : 100;
@@ -1488,6 +1737,7 @@ export class JailerCreedEngine3D {
           headshots: this.state.headshots,
           assassinations: this.state.assassinations,
           parries: this.state.parries,
+          maxCombo: this.state.maxCombo,
           accuracy
         });
       }
@@ -1496,7 +1746,7 @@ export class JailerCreedEngine3D {
     this.notifyState(true);
   }
 
-  private failMission(reason: string) {
+  private failMission(reason: string, bustedByViji = false) {
     if (this.state.phase === 'VICTORY' || this.state.phase === 'BUSTED') return;
     this.state.phase = 'BUSTED';
     this.state.letterboxActive = false;
@@ -1505,9 +1755,7 @@ export class JailerCreedEngine3D {
       document.exitPointerLock();
     }
     soundManager.playAlert();
-    if (this.currentSeq.beats.busted && this.onDialogueBeat) {
-      this.onDialogueBeat(this.currentSeq.beats.busted, 5000);
-    }
+    this.emitValidatedDialogue('busted', 5000);
 
     const clearTimeMs = Date.now() - this.startTimeMs;
     const accuracy = this.state.shotsFired > 0 ? Math.round((this.state.shotsHit / this.state.shotsFired) * 100) : 0;
@@ -1517,6 +1765,7 @@ export class JailerCreedEngine3D {
         actId: this.currentSeq.id,
         title: this.currentSeq.title,
         victory: false,
+        bustedByViji,
         reason,
         score: this.state.score,
         stars: 0,
@@ -1524,6 +1773,7 @@ export class JailerCreedEngine3D {
         headshots: this.state.headshots,
         assassinations: this.state.assassinations,
         parries: this.state.parries,
+        maxCombo: this.state.maxCombo,
         accuracy
       });
     }
@@ -1748,6 +1998,13 @@ export class JailerCreedEngine3D {
         this.state.allyCooldownSec = Math.max(0, this.state.allyCooldownSec - rawDelta);
         this.state.allyReady = this.state.allyCooldownSec <= 0;
       }
+      if (this.comboTimer > 0) {
+        this.comboTimer = Math.max(0, this.comboTimer - rawDelta);
+        this.state.comboTimerPct = Math.round((this.comboTimer / this.comboWindowSec) * 100);
+        if (this.comboTimer <= 0) {
+          this.resetCombo();
+        }
+      }
       this.regenTimer = Math.max(0, this.regenTimer - rawDelta);
       if (this.regenTimer <= 0 && this.state.composure < 100) {
         this.state.composure = Math.min(100, this.state.composure + 4 * rawDelta);
@@ -1759,13 +2016,17 @@ export class JailerCreedEngine3D {
       this.updateProjectiles(delta);
       this.updateThrownCigars(rawDelta);
       this.updateContextPrompt();
+      this.refreshQuestGuidance();
     } else if (this.tigerActionTimer > 0) {
       this.tigerActionTimer -= rawDelta;
       animateHumanoid(this.tigerRig, this.tigerActionMode, rawDelta);
     }
 
     this.worldData.sabotageNodes.forEach((n) => {
-      if (!n.done) n.beacon.rotation.y += rawDelta * 2.4;
+      if (!n.done) {
+        n.beacon.rotation.y += rawDelta * 2.4;
+        n.pillar.rotation.y += rawDelta * 0.8;
+      }
     });
 
     if (this.rainPoints) {
@@ -1891,6 +2152,10 @@ export class JailerCreedEngine3D {
       if (!blockX) pos.x = nextX;
       if (!blockZ) pos.z = nextZ;
 
+      if (this.currentSeq.id === 1 && this.state.tutorialStep === 0 && (pos.z < 10.5 || Math.abs(pos.x) > 1.8)) {
+        this.advanceTutorial(1);
+      }
+
       this.tigerRig.root.rotation.y = this.state.aiming
         ? this.cameraYaw + Math.PI
         : Math.atan2(move.x, move.z);
@@ -1944,6 +2209,7 @@ export class JailerCreedEngine3D {
   private updateEnemies(delta: number) {
     const pPos = this.tigerRig.root.position;
     const inBush = this.isHiddenInFoliage();
+    const diff = this.getDifficulty();
     let maxSuspicion = 0;
     let inCombat = false;
     let sniperThreat = false;
@@ -1969,9 +2235,9 @@ export class JailerCreedEngine3D {
         this.hasLineOfSight(e.rig.root.position, pPos);
 
       if (canSee && !this.currentSeq.stealthViji) {
-        e.awareness = Math.min(100, e.awareness + 42 * delta);
+        e.awareness = Math.min(100, e.awareness + diff.awarenessRate * delta);
       } else if (canSee && horizDist < 7) {
-        e.awareness = Math.min(100, e.awareness + 24 * delta);
+        e.awareness = Math.min(100, e.awareness + diff.awarenessRate * 0.65 * delta);
       } else if (!e.alerted) {
         e.awareness = Math.max(0, e.awareness - 15 * delta);
       }
@@ -1984,7 +2250,7 @@ export class JailerCreedEngine3D {
         animateHumanoid(e.rig, 'aim', delta);
         if (canSee) {
           sniperThreat = true;
-          e.sniperLock += delta / 2.9;
+          e.sniperLock += delta / diff.sniperLockSec;
           if (e.laserLine) {
             e.laserLine.visible = true;
             const attr = e.laserLine.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -1997,7 +2263,7 @@ export class JailerCreedEngine3D {
           }
           if (e.sniperLock >= 1) {
             e.sniperLock = 0;
-            this.fireEnemyBolt(e.rig.root.position.clone().add(new THREE.Vector3(0, 1.45, 0)), 22);
+            this.fireEnemyBolt(e.rig.root.position.clone().add(new THREE.Vector3(0, 1.45, 0)), diff.sniperDamage);
           }
         } else {
           e.sniperLock = Math.max(0, e.sniperLock - delta * 0.6);
@@ -2013,8 +2279,9 @@ export class JailerCreedEngine3D {
         if (e.windupTimer <= 0) {
           if (e.windupRing) (e.windupRing.material as THREE.MeshBasicMaterial).opacity = 0;
           if (horizDist < 3.1) {
-            const hitDmg = e.isBoss ? 22 : 14;
+            const hitDmg = e.isBoss ? diff.bossDamage : diff.meleeDamage;
             this.state.composure = Math.max(0, this.state.composure - hitDmg);
+            this.resetCombo();
             this.regenTimer = 3.2;
             soundManager.playIncomingHit();
             this.cameraShake = 0.28;
@@ -2036,7 +2303,7 @@ export class JailerCreedEngine3D {
           animateHumanoid(e.rig, 'idle', delta);
           e.attackCooldown -= delta;
           if (e.attackCooldown <= 0) {
-            e.attackCooldown = 2.0;
+            e.attackCooldown = diff.attackCooldownSec;
             e.windupTimer = 0.82;
           }
         }
@@ -2092,6 +2359,7 @@ export class JailerCreedEngine3D {
 
       if (b.mesh.position.distanceTo(tPos) < 0.75) {
         this.state.composure = Math.max(0, this.state.composure - b.damage);
+        this.resetCombo();
         this.regenTimer = 3.2;
         soundManager.playIncomingHit();
         this.scene.remove(b.mesh);
@@ -2120,6 +2388,10 @@ export class JailerCreedEngine3D {
 
     if (this.isTigerInVijiLOS() && !this.isHiddenInFoliage() && this.tigerRig.root.position.y < 1.2) {
       this.state.vijiSuspicion = Math.min(100, this.state.vijiSuspicion + 9 * delta);
+      if (this.state.vijiSuspicion >= 100) {
+        this.failMission('Viji spotted you sneaking in Mylapore Market and blew your family cover!', true);
+        return;
+      }
     } else {
       this.state.vijiSuspicion = Math.max(0, this.state.vijiSuspicion - 10 * delta);
     }

@@ -20,7 +20,7 @@ import {
 import confetti from 'canvas-confetti';
 import { UserProfile, LevelProgress, ApiClient } from '../api/client';
 import { soundManager } from '../game/audio/SoundManager';
-import { assetUrl, PORTRAIT_FILES } from '../utils/assets';
+import { CharacterPortrait } from './CharacterPortrait';
 
 interface GoogleAuthModalProps {
   isOpen: boolean;
@@ -240,11 +240,13 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
 
         {/* Character Portrait & Badge */}
         <div className="my-3 flex flex-col items-center">
-          <div className="relative w-20 h-20 rounded-2xl overflow-hidden border-2 border-amber-400 shadow-xl bg-stone-950 mb-2">
-            <img
-              src={isAuthenticated && profile?.avatar_url ? profile.avatar_url : assetUrl(PORTRAIT_FILES.tiger)}
-              alt="Muthuvel Pandian"
-              className="w-full h-full object-cover object-top"
+          <div className="relative mb-2">
+            <CharacterPortrait
+              portraitKey="tiger"
+              customSrc={isAuthenticated && profile?.avatar_url ? profile.avatar_url : null}
+              alt={isAuthenticated && profile?.display_name ? `${profile.display_name} operative avatar` : undefined}
+              fallbackLabel={isAuthenticated ? profile?.display_name : 'TP'}
+              className="w-20 h-20 rounded-2xl border-2 border-amber-400 shadow-xl"
             />
             {isAuthenticated && (
               <div className="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-emerald-500 border border-stone-950 flex items-center justify-center shadow">
