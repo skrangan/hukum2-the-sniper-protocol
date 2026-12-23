@@ -12,7 +12,9 @@ import { MobileTouchControls } from './components/MobileTouchControls';
 import { CinemaOverlay } from './components/CinemaOverlay';
 import { GoogleAuthModal } from './components/GoogleAuthModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { GameErrorFallback } from './components/GameErrorFallback';
 import { ApiClient, UserProfile, LevelProgress } from './api/client';
+import { detectWebGLSupport, isWebGLError } from './utils/webglSupport';
 import {
   OperativeDossier,
   loadDossier,
@@ -21,6 +23,11 @@ import {
   hydrateDossierFromServer,
   resetDossier
 } from './utils/dossierStorage';
+
+interface FatalBootError {
+  kind: 'webgl' | 'runtime';
+  detail: string;
+}
 
 const INITIAL_ENGINE_STATE: CreedEngineState = {
   seqId: 1,
@@ -60,6 +67,17 @@ export const App: React.FC = () => {
   const engineRef = useRef<JailerCreedEngine3D | null>(null);
   const floatIdRef = useRef(1);
 
+  const [fatalError, setFatalError] = useState<FatalBootError | null>(() => {
+    const webgl = detectWebGLSupport();
+    return webgl.supported
+      ? null
+      : {
+          kind: 'webgl',
+          detail: webgl.reason || 'WebGL is disabled or unsupported in this browser.'
+        };
+  });
+  const [retryAttempt, setRetryAttempt] = useState(0);
+
   const [dossier, setDossier] = useState<OperativeDossier>(() => loadDossier());
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -92,16 +110,44 @@ export const App: React.FC = () => {
         referrer: document.referrer || null
       })
     }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (fatalError) return;
 
     const host = canvasHostRef.current;
     if (!host) return;
 
-    const engine = new JailerCreedEngine3D(host);
+    let engine: JailerCreedEngine3D;
+    try {
+      engine = new JailerCreedEngine3D(host);
+    } catch (err) {
+      const detail =
+        err instanceof Error
+          ? `${err.name ? `${err.name}: ` : ''}${err.message || 'Failed to initialize 3D WebGL engine.'}`
+          : String(err || 'Failed to initialize 3D WebGL engine.');
+      console.error('[HUKUM 2] 3D engine initialization failed:', err);
+      setFatalError({
+        kind: isWebGLError(err) ? 'webgl' : 'runtime',
+        detail
+      });
+      return;
+    }
+
     engine.setInputBlocked(true);
     engineRef.current = engine;
 
     let cancelled = false;
     let dialogueTimer: number | null = null;
+
+    engine.onFatalError = (err) => {
+      if (cancelled) return;
+      const detail = `${err.name ? `${err.name}: ` : ''}${err.message || 'WebGL rendering failure.'}`;
+      setFatalError({
+        kind: isWebGLError(err) ? 'webgl' : 'runtime',
+        detail
+      });
+    };
 
     engine.onStateUpdate = (nextState) => {
       setGameState(nextState);
@@ -202,7 +248,20 @@ export const App: React.FC = () => {
       engine.destroy();
       engineRef.current = null;
     };
-  }, []);
+  }, [fatalError, retryAttempt]);
+
+  const handleRetryFatalError = () => {
+    const webgl = detectWebGLSupport();
+    setRetryAttempt((n) => n + 1);
+    if (!webgl.supported) {
+      setFatalError({
+        kind: 'webgl',
+        detail: webgl.reason || 'WebGL is disabled or unsupported in this browser.'
+      });
+      return;
+    }
+    setFatalError(null);
+  };
 
   const handleLoginSuccess = (nextProfile: UserProfile, nextProgress: LevelProgress[] = []) => {
     const hydrated = hydrateDossierFromServer(nextProfile, nextProgress);
@@ -274,6 +333,17 @@ export const App: React.FC = () => {
     const nextId = gameState.seqId < JAILER_SEQUENCES.length ? gameState.seqId + 1 : 1;
     handleSelectSequence(nextId);
   };
+
+  if (fatalError) {
+    return (
+      <GameErrorFallback
+        kind={fatalError.kind}
+        detail={fatalError.detail}
+        retryCount={retryAttempt}
+        onRetry={handleRetryFatalError}
+      />
+    );
+  }
 
   return (
     <div className="relative w-screen h-screen bg-slate-950 overflow-hidden font-sans select-none">

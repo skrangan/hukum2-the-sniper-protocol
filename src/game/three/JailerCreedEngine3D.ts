@@ -224,6 +224,7 @@ export class JailerCreedEngine3D {
   public onDialogueBeat?: (beat: DialogueBeat, durationMs?: number) => void;
   public onFloatingEvent?: (text: string, tone?: 'gold' | 'crimson' | 'emerald' | 'cyan') => void;
   public onMissionEnd?: (summary: MissionSummary) => void;
+  public onFatalError?: (error: Error) => void;
 
   public state: CreedEngineState = {
     seqId: 1,
@@ -753,9 +754,22 @@ export class JailerCreedEngine3D {
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     this.renderer.domElement.addEventListener('contextmenu', this.onContextMenu);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onWebGLContextLost);
   }
 
   private onContextMenu = (e: MouseEvent) => e.preventDefault();
+
+  private onWebGLContextLost = (e: Event) => {
+    e.preventDefault();
+    if (this.isDisposed) return;
+    if (this.animId !== null) {
+      cancelAnimationFrame(this.animId);
+      this.animId = null;
+    }
+    const err = new Error('WebGL graphics context was lost by the browser or GPU driver.');
+    console.error('[HUKUM 2] WebGL context lost:', err);
+    this.onFatalError?.(err);
+  };
 
   private onPointerLockChange = () => {
     this.state.pointerLocked = document.pointerLockElement === this.renderer.domElement;
@@ -1622,10 +1636,27 @@ export class JailerCreedEngine3D {
   private startLoop = () => {
     const tick = () => {
       if (this.isDisposed) return;
-      this.animId = requestAnimationFrame(tick);
-      const rawDelta = Math.min(this.clock.getDelta(), 0.08);
-      this.update(rawDelta);
-      this.composer.render();
+      try {
+        const rawDelta = Math.min(this.clock.getDelta(), 0.08);
+        this.update(rawDelta);
+        this.composer.render();
+      } catch (err) {
+        this.isDisposed = true;
+        if (this.animId !== null) {
+          cancelAnimationFrame(this.animId);
+          this.animId = null;
+        }
+        const error = err instanceof Error ? err : new Error(String(err));
+        console.error('[HUKUM 2] Fatal 3D render loop error:', error);
+        if (this.onFatalError) {
+          this.onFatalError(error);
+          return;
+        }
+        throw error;
+      }
+      if (!this.isDisposed) {
+        this.animId = requestAnimationFrame(tick);
+      }
     };
     tick();
   };
@@ -2297,6 +2328,7 @@ export class JailerCreedEngine3D {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebGLContextLost);
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
