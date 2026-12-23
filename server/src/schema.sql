@@ -78,3 +78,36 @@ CREATE TABLE IF NOT EXISTS public.password_reset_tokens (
 );
 
 CREATE INDEX IF NOT EXISTS idx_reset_tokens_user ON public.password_reset_tokens(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.api_keys (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id VARCHAR(64) NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  key_prefix VARCHAR(24) NOT NULL,
+  key_hash TEXT UNIQUE NOT NULL,
+  scopes TEXT[] NOT NULL DEFAULT ARRAY['stocks:read', 'options:read', 'options:simulate'],
+  rate_limit_rpm INTEGER NOT NULL DEFAULT 60,
+  rate_limit_exempt BOOLEAN NOT NULL DEFAULT FALSE,
+  daily_soft_cap INTEGER NOT NULL DEFAULT 10000,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  last_used_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_keys_user ON public.api_keys(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON public.api_keys(key_hash);
+
+CREATE TABLE IF NOT EXISTS public.api_audit_logs (
+  id BIGSERIAL PRIMARY KEY,
+  key_id UUID,
+  user_id VARCHAR(64),
+  endpoint TEXT NOT NULL,
+  ticker VARCHAR(16),
+  status_code INT NOT NULL,
+  latency_ms INT NOT NULL,
+  request_id VARCHAR(64) NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_audit_created ON public.api_audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_api_audit_key_created ON public.api_audit_logs(key_id, created_at DESC);
