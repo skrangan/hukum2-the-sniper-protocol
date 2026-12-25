@@ -39,6 +39,8 @@ interface ActDifficultyProfile {
   meleeDamage: number;
   bossDamage: number;
   attackCooldownSec: number;
+  /** Enemy melee warning (windup ring) duration in seconds for this act. */
+  windupSec: number;
 }
 
 const ACT_DIFFICULTY: Record<ActId, ActDifficultyProfile> = {
@@ -53,7 +55,8 @@ const ACT_DIFFICULTY: Record<ActId, ActDifficultyProfile> = {
     sniperDamage: 16,
     meleeDamage: 10,
     bossDamage: 16,
-    attackCooldownSec: 2.35
+    attackCooldownSec: 2.35,
+    windupSec: 1.0
   },
   2: {
     thugHp: 95,
@@ -66,7 +69,8 @@ const ACT_DIFFICULTY: Record<ActId, ActDifficultyProfile> = {
     sniperDamage: 18,
     meleeDamage: 12,
     bossDamage: 18,
-    attackCooldownSec: 2.15
+    attackCooldownSec: 2.15,
+    windupSec: 0.95
   },
   3: {
     thugHp: 110,
@@ -79,7 +83,8 @@ const ACT_DIFFICULTY: Record<ActId, ActDifficultyProfile> = {
     sniperDamage: 21,
     meleeDamage: 14,
     bossDamage: 22,
-    attackCooldownSec: 1.95
+    attackCooldownSec: 1.95,
+    windupSec: 0.85
   },
   4: {
     thugHp: 125,
@@ -92,7 +97,8 @@ const ACT_DIFFICULTY: Record<ActId, ActDifficultyProfile> = {
     sniperDamage: 24,
     meleeDamage: 16,
     bossDamage: 24,
-    attackCooldownSec: 1.8
+    attackCooldownSec: 1.8,
+    windupSec: 0.80
   },
   5: {
     thugHp: 135,
@@ -105,7 +111,8 @@ const ACT_DIFFICULTY: Record<ActId, ActDifficultyProfile> = {
     sniperDamage: 26,
     meleeDamage: 18,
     bossDamage: 26,
-    attackCooldownSec: 1.65
+    attackCooldownSec: 1.65,
+    windupSec: 0.75
   }
 };
 
@@ -263,6 +270,17 @@ export class JailerCreedEngine3D {
   private cameraShake = 0;
   private isDraggingOrbit = false;
   private lastDragPos = { x: 0, y: 0 };
+  private orbitPointerId: number | null = null;
+  private touchTapStart: { pointerId: number; x: number; y: number; timeMs: number } | null = null;
+  private readonly reducedMotionQuery: MediaQueryList | null =
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+  private reducedMotion = Boolean(this.reducedMotionQuery?.matches);
+  /** Low graphics tier (mobile/coarse-pointer): no bloom pass, no shadow maps, capped pixel ratio. */
+  private readonly lowGraphics =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 768);
 
   private ambientLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
@@ -375,7 +393,20 @@ export class JailerCreedEngine3D {
 
   private emitValidatedDialogue(trigger: DialogueTrigger, durationMs = 5800): DialogueBeat | null {
     const beat = resolveValidatedBeat(this.currentSeq, trigger);
-    if (beat && this.onDialogueBeat) {
+    if (!beat) return null;
+    // Dead speakers stay silent: mid-act beats (boss taunt / twist / objective
+    // progress) spoken by this act's boss must not play after the boss is dead
+    // (e.g. sabotage finished after the boss fight). End-of-act victory/busted
+    // lines are exempt so the result dialogue always lands.
+    if (
+      (trigger === 'bossTaunt' || trigger === 'twist' || trigger === 'objectiveProgress') &&
+      this.currentSeq.bossPortraitKey &&
+      beat.speakerId === this.currentSeq.bossPortraitKey &&
+      !this.enemies.some((e) => e.isBoss && e.alive)
+    ) {
+      return null;
+    }
+    if (this.onDialogueBeat) {
       this.onDialogueBeat(beat, durationMs);
     }
     return beat;
@@ -447,17 +478,11 @@ export class JailerCreedEngine3D {
   private checkVictoryCondition() {
     if (this.state.phase === 'VICTORY' || this.state.phase === 'BUSTED') return;
     const sabotageComplete = this.state.sabotageDone >= this.state.sabotageTotal;
-    const bossAlive = this.enemies.some((e) => e.alive && e.isBoss);
-    const combatCleared = this.state.aliveEnemies === 0 || (!bossAlive && Boolean(this.currentSeq.bossName) && this.state.aliveEnemies <= 1);
+    // Every hostile must actually be defeated: never auto-defeat a surviving
+    // last enemy just because the boss is down.
+    const combatCleared = this.state.aliveEnemies === 0;
 
     if (combatCleared && sabotageComplete) {
-      this.enemies.forEach((rem) => {
-        if (rem.alive) {
-          rem.alive = false;
-          rem.ragdollVel.set(0, 4, 0);
-          if (rem.laserLine) this.scene.remove(rem.laserLine);
-        }
-      });
       this.state.aliveEnemies = 0;
       this.tigerActionMode = 'collar_flick';
       this.tigerActionTimer = 1.25;
@@ -480,10 +505,13 @@ export class JailerCreedEngine3D {
 
     this.camera = new THREE.PerspectiveCamera(58, w / h, 0.1, 140);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.lowGraphics,
+      powerPreference: 'high-performance'
+    });
     this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.lowGraphics ? 1.5 : 2));
+    this.renderer.shadowMap.enabled = !this.lowGraphics;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.24;
@@ -492,7 +520,9 @@ export class JailerCreedEngine3D {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.48, 0.86);
+    this.bloomPass.enabled = !this.lowGraphics;
     this.composer.addPass(this.bloomPass);
+    this.reducedMotionQuery?.addEventListener?.('change', this.onReducedMotionChange);
 
     this.setupLights();
     this.scene.add(this.arenaGroup);
@@ -512,7 +542,7 @@ export class JailerCreedEngine3D {
 
     this.sunLight = new THREE.DirectionalLight(0xffedd5, 1.9);
     this.sunLight.position.set(16, 26, 14);
-    this.sunLight.castShadow = true;
+    this.sunLight.castShadow = !this.lowGraphics;
     this.sunLight.shadow.mapSize.width = 2048;
     this.sunLight.shadow.mapSize.height = 2048;
     this.sunLight.shadow.camera.near = 2;
@@ -736,7 +766,13 @@ export class JailerCreedEngine3D {
     }
   }
 
-  private spawnRain(count: number) {
+  private onReducedMotionChange = (e: MediaQueryListEvent) => {
+    this.reducedMotion = e.matches;
+    if (e.matches) this.cameraShake = 0;
+  };
+
+  private spawnRain(requestedCount: number) {
+    const count = this.lowGraphics ? Math.round(requestedCount * 0.4) : requestedCount;
     const geo = new THREE.BufferGeometry();
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
@@ -976,6 +1012,7 @@ export class JailerCreedEngine3D {
     this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerCancel);
     this.renderer.domElement.addEventListener('contextmenu', this.onContextMenu);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebGLContextLost);
   }
@@ -1014,6 +1051,8 @@ export class JailerCreedEngine3D {
     if (blocked) {
       this.keys = { w: false, a: false, s: false, d: false };
       this.isDraggingOrbit = false;
+      this.orbitPointerId = null;
+      this.touchTapStart = null;
       this.touchVector = { x: 0, z: 0 };
       if (document.pointerLockElement === this.renderer.domElement) {
         document.exitPointerLock();
@@ -1043,8 +1082,17 @@ export class JailerCreedEngine3D {
     }
 
     if (e.button === 0) {
+      // One orbit pointer at a time: extra fingers must not hijack the camera.
+      if (this.orbitPointerId !== null && this.orbitPointerId !== e.pointerId) return;
+      this.orbitPointerId = e.pointerId;
       this.isDraggingOrbit = true;
       this.lastDragPos = { x: e.clientX, y: e.clientY };
+      if (e.pointerType === 'touch') {
+        // Touch drag = look around; a short stationary tap = attack (there is
+        // no separate mobile attack button). Decide on pointerup.
+        this.touchTapStart = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, timeMs: performance.now() };
+        return;
+      }
       if (!this.state.pointerLocked) {
         this.requestLookLock();
       }
@@ -1052,8 +1100,29 @@ export class JailerCreedEngine3D {
     }
   };
 
-  private onPointerUp = () => {
+  private onPointerUp = (e: PointerEvent) => {
+    if (this.orbitPointerId !== null && e.pointerId !== this.orbitPointerId) return;
+    const tap = this.touchTapStart;
     this.isDraggingOrbit = false;
+    this.orbitPointerId = null;
+    this.touchTapStart = null;
+    if (
+      tap &&
+      tap.pointerId === e.pointerId &&
+      performance.now() - tap.timeMs < 300 &&
+      Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 12 &&
+      !this.inputBlocked &&
+      (this.state.phase === 'PLAYING' || this.state.phase === 'HUKUM_OVERDRIVE')
+    ) {
+      this.performPrimaryAttack();
+    }
+  };
+
+  private onPointerCancel = (e: PointerEvent) => {
+    if (this.orbitPointerId !== null && e.pointerId !== this.orbitPointerId) return;
+    this.isDraggingOrbit = false;
+    this.orbitPointerId = null;
+    this.touchTapStart = null;
   };
 
   private onPointerMove = (e: PointerEvent) => {
@@ -1063,7 +1132,7 @@ export class JailerCreedEngine3D {
     if (this.state.pointerLocked) {
       this.cameraYaw -= e.movementX * sens;
       this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + e.movementY * sens, -0.25, 0.72);
-    } else if (this.isDraggingOrbit) {
+    } else if (this.isDraggingOrbit && (this.orbitPointerId === null || e.pointerId === this.orbitPointerId)) {
       const dx = e.clientX - this.lastDragPos.x;
       const dy = e.clientY - this.lastDragPos.y;
       this.lastDragPos = { x: e.clientX, y: e.clientY };
@@ -1332,6 +1401,23 @@ export class JailerCreedEngine3D {
     });
   }
 
+  /**
+   * Act 2 stealth: violence Viji can actually see raises her suspicion.
+   * Returns true when she busts Tiger (mission already failed).
+   */
+  private applyVijiWitnessedViolence(amount: number, label: string): boolean {
+    if (!this.currentSeq.stealthViji || !this.isTigerInVijiLOS() || this.isHiddenInFoliage()) {
+      return false;
+    }
+    this.state.vijiSuspicion = Math.min(100, this.state.vijiSuspicion + amount);
+    this.emitFloat(`${label} IN FRONT OF VIJI! +${amount} SUSPICION`, 'crimson');
+    if (this.state.vijiSuspicion >= 100) {
+      this.failMission('Viji caught you fighting right inside Mylapore Bazaar!', true);
+      return true;
+    }
+    return false;
+  }
+
   public triggerContextAction() {
     if (this.state.phase !== 'PLAYING' && this.state.phase !== 'HUKUM_OVERDRIVE') return;
     const pPos = this.tigerRig.root.position;
@@ -1372,7 +1458,9 @@ export class JailerCreedEngine3D {
         if (this.currentSeq.id === 5 && this.worldData.escapeJetGroup) {
           this.worldData.escapeJetGroup.rotation.z = 0.08;
         }
-      } else if (!this.progressBeatShown) {
+      } else if (!this.progressBeatShown && this.state.sabotageDone >= 1) {
+        // Progress dialogue is about sabotage progress: only once at least one
+        // node is actually sabotaged, never on an early kill.
         this.progressBeatShown = true;
         this.emitValidatedDialogue('objectiveProgress', 5600);
       }
@@ -1387,6 +1475,7 @@ export class JailerCreedEngine3D {
     const candidate = this.findAssassinationTarget();
     if (candidate) {
       const isAir = pPos.y >= candidate.rig.root.position.y + 1.4;
+      this.applyVijiWitnessedViolence(25, isAir ? 'AIR TAKEDOWN' : 'TAKEDOWN');
       this.state.assassinations += 1;
       this.advanceTutorial(2);
       this.tigerActionMode = 'slash3';
@@ -1580,6 +1669,7 @@ export class JailerCreedEngine3D {
 
     soundManager.playCoconutKick();
     if (victim) {
+      this.applyVijiWitnessedViolence(25, 'MELEE');
       this.advanceTutorial(2);
       this.hitStopTimer = this.comboStep === 2 ? 0.065 : 0.035;
       const baseDmg = this.comboStep === 2 ? 78 : 52;
@@ -1693,7 +1783,7 @@ export class JailerCreedEngine3D {
       this.spawnParticles(enemy.rig.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), 14, [0xfacc15, 0xf97316, 0xef4444], 7);
       this.emitFloat(mult > 1 ? `${label} +${pts} (${mult}x)` : `${label} +${pts}`, isCrit ? 'gold' : 'emerald');
 
-      if (!this.progressBeatShown && this.state.sabotageDone < this.state.sabotageTotal && this.state.aliveEnemies <= this.state.totalEnemies - 1) {
+      if (!this.progressBeatShown && this.state.sabotageDone >= 1 && this.state.sabotageDone < this.state.sabotageTotal && this.state.aliveEnemies <= this.state.totalEnemies - 1) {
         this.progressBeatShown = true;
         this.emitValidatedDialogue('objectiveProgress', 5600);
       }
@@ -1719,14 +1809,18 @@ export class JailerCreedEngine3D {
       document.exitPointerLock();
     }
     soundManager.playJailerThemeVictory();
-    this.emitValidatedDialogue('victory', 6500);
+    // Keep the end dialogue on screen long enough to read: the result modal
+    // is delayed by the same 6.5s instead of covering it after ~1s.
+    const endDialogueMs = 6500;
+    this.emitValidatedDialogue('victory', endDialogueMs);
 
     const clearTimeMs = Date.now() - this.startTimeMs;
     const accuracy = this.state.shotsFired > 0 ? Math.round((this.state.shotsHit / this.state.shotsFired) * 100) : 100;
     const stars = clearTimeMs <= this.currentSeq.parTimeMs && this.state.composure >= 60 ? 3 : clearTimeMs <= this.currentSeq.parTimeMs * 1.45 ? 2 : 1;
 
+    const endedSeqId = this.currentSeq.id;
     const tId = window.setTimeout(() => {
-      if (this.onMissionEnd) {
+      if (this.state.phase === 'VICTORY' && this.currentSeq.id === endedSeqId && this.onMissionEnd) {
         this.onMissionEnd({
           actId: this.currentSeq.id,
           title: this.currentSeq.title,
@@ -1741,7 +1835,7 @@ export class JailerCreedEngine3D {
           accuracy
         });
       }
-    }, 1150);
+    }, endDialogueMs);
     this.activeTimeouts.push(tId);
     this.notifyState(true);
   }
@@ -1755,28 +1849,34 @@ export class JailerCreedEngine3D {
       document.exitPointerLock();
     }
     soundManager.playAlert();
-    this.emitValidatedDialogue('busted', 5000);
+    const endDialogueMs = 6500;
+    this.emitValidatedDialogue('busted', endDialogueMs);
 
     const clearTimeMs = Date.now() - this.startTimeMs;
     const accuracy = this.state.shotsFired > 0 ? Math.round((this.state.shotsHit / this.state.shotsFired) * 100) : 0;
 
-    if (this.onMissionEnd) {
-      this.onMissionEnd({
-        actId: this.currentSeq.id,
-        title: this.currentSeq.title,
-        victory: false,
-        bustedByViji,
-        reason,
-        score: this.state.score,
-        stars: 0,
-        clearTimeMs,
-        headshots: this.state.headshots,
-        assassinations: this.state.assassinations,
-        parries: this.state.parries,
-        maxCombo: this.state.maxCombo,
-        accuracy
-      });
-    }
+    const endedSeqId = this.currentSeq.id;
+    const summary: MissionSummary = {
+      actId: this.currentSeq.id,
+      title: this.currentSeq.title,
+      victory: false,
+      bustedByViji,
+      reason,
+      score: this.state.score,
+      stars: 0,
+      clearTimeMs,
+      headshots: this.state.headshots,
+      assassinations: this.state.assassinations,
+      parries: this.state.parries,
+      maxCombo: this.state.maxCombo,
+      accuracy
+    };
+    const tId = window.setTimeout(() => {
+      if (this.state.phase === 'BUSTED' && this.currentSeq.id === endedSeqId && this.onMissionEnd) {
+        this.onMissionEnd(summary);
+      }
+    }, endDialogueMs);
+    this.activeTimeouts.push(tId);
     this.notifyState(true);
   }
 
@@ -1850,7 +1950,8 @@ export class JailerCreedEngine3D {
     this.activeTimeouts.push(tId);
   }
 
-  private spawnParticles(pos: THREE.Vector3, count: number, colors: number[], speed: number) {
+  private spawnParticles(pos: THREE.Vector3, requestedCount: number, colors: number[], speed: number) {
+    const count = this.reducedMotion || this.lowGraphics ? Math.ceil(requestedCount / 2) : requestedCount;
     for (let i = 0; i < count; i++) {
       const mesh = new THREE.Mesh(
         new THREE.SphereGeometry(0.11 + Math.random() * 0.1, 6, 6),
@@ -1889,7 +1990,12 @@ export class JailerCreedEngine3D {
       try {
         const rawDelta = Math.min(this.clock.getDelta(), 0.08);
         this.update(rawDelta);
-        this.composer.render();
+        // Low tier skips the composer (bloom) entirely.
+        if (this.lowGraphics) {
+          this.renderer.render(this.scene, this.camera);
+        } else {
+          this.composer.render();
+        }
       } catch (err) {
         this.isDisposed = true;
         if (this.animId !== null) {
@@ -1912,6 +2018,7 @@ export class JailerCreedEngine3D {
   };
 
   private update(rawDelta: number) {
+    if (this.reducedMotion) this.hitStopTimer = 0;
     if (this.hitStopTimer > 0) {
       this.hitStopTimer -= rawDelta;
       return;
@@ -2304,7 +2411,7 @@ export class JailerCreedEngine3D {
           e.attackCooldown -= delta;
           if (e.attackCooldown <= 0) {
             e.attackCooldown = diff.attackCooldownSec;
-            e.windupTimer = 0.82;
+            e.windupTimer = diff.windupSec;
           }
         }
       } else if (e.lureTimer > 0 && e.lurePos) {
@@ -2514,7 +2621,7 @@ export class JailerCreedEngine3D {
       return;
     }
 
-    const targetFov = this.state.aiming ? 34 : this.state.phase === 'HUKUM_OVERDRIVE' ? 66 : 58;
+    const targetFov = this.state.aiming ? 34 : this.state.phase === 'HUKUM_OVERDRIVE' && !this.reducedMotion ? 66 : 58;
     if (Math.abs(this.camera.fov - targetFov) > 0.2) {
       this.camera.fov += (targetFov - this.camera.fov) * 0.18;
       this.camera.updateProjectionMatrix();
@@ -2538,7 +2645,7 @@ export class JailerCreedEngine3D {
       pPos.z - fwdZ * horizDist + rightZ * shoulder
     );
 
-    if (this.cameraShake > 0) {
+    if (this.cameraShake > 0 && !this.reducedMotion) {
       desiredPos.x += (Math.random() - 0.5) * this.cameraShake;
       desiredPos.y += (Math.random() - 0.5) * this.cameraShake;
     }
@@ -2599,6 +2706,8 @@ export class JailerCreedEngine3D {
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerCancel);
+    this.reducedMotionQuery?.removeEventListener?.('change', this.onReducedMotionChange);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebGLContextLost);
     this.renderer.dispose();

@@ -39,14 +39,14 @@ export const CinemaOverlay: React.FC<CinemaOverlayProps> = ({
               className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl border-2 border-amber-400 shadow-lg"
             />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono font-black uppercase tracking-widest text-amber-400">
+              <div className="flex items-center gap-1.5 text-xs font-mono font-black uppercase tracking-widest text-amber-400">
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{banner.supertitle}</span>
               </div>
               <h3 className="text-lg sm:text-2xl font-black uppercase tracking-wide text-white font-display leading-tight">
                 {banner.headline}
               </h3>
-              <p className="text-xs sm:text-sm text-amber-200 italic font-medium truncate">
+              <p className="text-xs sm:text-sm text-amber-200 italic font-medium leading-snug">
                 {banner.quote}
               </p>
             </div>
@@ -87,6 +87,9 @@ export const CinemaOverlay: React.FC<CinemaOverlayProps> = ({
               <span>Enter Arena</span>
               <SkipForward className="w-3.5 h-3.5" />
             </button>
+            <p className="text-xs text-stone-400">
+              Unofficial fan-made tribute — not affiliated with or endorsed by the Jailer filmmakers, cast, or rights holders.
+            </p>
           </div>
         </div>
       )}

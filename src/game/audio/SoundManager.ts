@@ -30,11 +30,42 @@ class SoundManager {
   private stepIndex: number = 0;
   private bgmTimer: number | null = null;
   private ambienceNode: AudioBufferSourceNode | null = null;
+  private suspendedByVisibility = false;
+  private bgmWasPlayingBeforeHidden = false;
   private listeners: Set<(state: AudioSettingsState) => void> = new Set();
 
   constructor() {
     this.loadSettings();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
   }
+
+  // Pause all audio while the tab/app is hidden; resume only what we paused.
+  private onVisibilityChange = () => {
+    if (document.hidden) {
+      this.bgmWasPlayingBeforeHidden = this.isPlayingBgm;
+      if (this.bgmTimer !== null) {
+        clearTimeout(this.bgmTimer);
+        this.bgmTimer = null;
+      }
+      if (this.ctx && this.ctx.state === 'running') {
+        this.suspendedByVisibility = true;
+        this.ctx.suspend().catch(() => {});
+      }
+    } else {
+      if (this.suspendedByVisibility && this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      this.suspendedByVisibility = false;
+      if (this.bgmWasPlayingBeforeHidden && this.isPlayingBgm && this.bgmTimer === null) {
+        // Restart the step scheduler (isPlayingBgm stayed true while hidden).
+        this.isPlayingBgm = false;
+        this.startCinematicBgm(this.currentTheme);
+      }
+      this.bgmWasPlayingBeforeHidden = false;
+    }
+  };
 
   private loadSettings() {
     try {
@@ -106,7 +137,7 @@ class SoundManager {
 
       this.applyGainValues();
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === 'suspended' && !this.suspendedByVisibility && !document.hidden) {
       this.ctx.resume().catch(() => {});
     }
   }
@@ -910,6 +941,11 @@ class SoundManager {
   public startCinematicBgm(theme?: MusicThemeMode) {
     if (theme) {
       this.currentTheme = theme;
+    }
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.isPlayingBgm = true;
+      this.bgmWasPlayingBeforeHidden = true;
+      return;
     }
     this.initCtx();
     this.applyGainValues();

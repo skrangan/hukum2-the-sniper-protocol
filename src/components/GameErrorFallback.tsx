@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, MonitorOff, RefreshCw, RotateCcw } from 'lucide-react';
+import { CharacterPortrait } from './CharacterPortrait';
 
 export interface GameErrorFallbackProps {
   kind: 'webgl' | 'runtime';
@@ -48,7 +49,7 @@ export const GameErrorFallback: React.FC<GameErrorFallbackProps> = ({
               )}
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-amber-400">
+              <p className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-amber-400">
                 HUKUM 2 · Jailer 2
               </p>
               <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight mt-0.5">
@@ -56,6 +57,12 @@ export const GameErrorFallback: React.FC<GameErrorFallbackProps> = ({
               </h1>
             </div>
           </div>
+
+          <CharacterPortrait
+            portraitKey="poster"
+            className="h-44 w-full border-b border-amber-500/30 sm:h-52"
+            imgClassName="object-center"
+          />
 
           <div className="p-6 space-y-5">
             <p className="text-sm text-slate-200 leading-relaxed">{description}</p>
@@ -74,7 +81,7 @@ export const GameErrorFallback: React.FC<GameErrorFallbackProps> = ({
             )}
 
             <div className="space-y-1.5">
-              <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-red-300">
+              <p className="text-xs font-mono font-bold uppercase tracking-wider text-red-300">
                 Error detail
               </p>
               <pre
@@ -117,6 +124,10 @@ export const GameErrorFallback: React.FC<GameErrorFallbackProps> = ({
                 Back to kash.sh
               </a>
             </div>
+
+            <footer className="border-t border-white/10 pt-3 text-xs leading-relaxed text-stone-400">
+              Unofficial fan-made tribute for fun — not affiliated with or endorsed by the Jailer filmmakers, cast, or rights holders.
+            </footer>
           </div>
         </div>
       </div>

@@ -24,6 +24,17 @@ import {
   resetDossier
 } from './utils/dossierStorage';
 
+export type DialogueLanguage = 'both' | 'tanglish' | 'english';
+
+export const FAN_DISCLAIMER =
+  'Unofficial fan-made tribute for fun — not affiliated with or endorsed by the Jailer filmmakers, cast, or rights holders.';
+
+/** Reading time for a dual-subtitle beat: at least 4.5s, then 400ms per word. */
+export function dialogueDurationMs(beat: DialogueBeat): number {
+  const words = `${beat.tanglish} ${beat.english}`.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(4500, 400 * words + 1500);
+}
+
 interface FatalBootError {
   kind: 'webgl' | 'runtime';
   detail: string;
@@ -91,7 +102,20 @@ export const App: React.FC = () => {
   const [showAuthModal, setShowAuthModal] = useState(true);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [gameState, setGameState] = useState<CreedEngineState>(INITIAL_ENGINE_STATE);
-  const [dialogue, setDialogue] = useState<DialogueBeat | null>(null);
+  // Dialogue beats queue up one at a time; tapping the banner advances.
+  const [dialogueQueue, setDialogueQueue] = useState<DialogueBeat[]>([]);
+  const [dialogueHistory, setDialogueHistory] = useState<DialogueBeat[]>([]);
+  const [endDialogue, setEndDialogue] = useState<DialogueBeat | null>(null);
+  const [dialogueLanguage, setDialogueLanguage] = useState<DialogueLanguage>(() => {
+    try {
+      const saved = window.localStorage.getItem('hukum2_dialogue_language');
+      return saved === 'tanglish' || saved === 'english' ? saved : 'both';
+    } catch {
+      return 'both';
+    }
+  });
+  const dialogue = dialogueQueue[0] ?? null;
+  const dialogueHistoryRef = useRef<DialogueBeat[]>([]);
   const [floatingEvents, setFloatingEvents] = useState<{ id: number; text: string; tone: string }[]>([]);
   const [missionSummary, setMissionSummary] = useState<MissionSummary | null>(null);
   const [showActSelect, setShowActSelect] = useState(false);
@@ -100,11 +124,58 @@ export const App: React.FC = () => {
 
   const currentSeq = JAILER_SEQUENCES.find((s) => s.id === gameState.seqId) || JAILER_SEQUENCES[0];
 
+  // One overlay at a time: modals > result card > briefing > title card >
+  // cinema banner > dialogue banner. Lower layers hide while a higher one is up.
+  const authOpen = authChecked && (!profile || showAuthModal);
+  const anyModalOpen = authOpen || showActSelect || showAudioSettings || showLeaderboard;
+  const resultOpen = Boolean(missionSummary) && !anyModalOpen;
+  const briefingOpen =
+    gameState.phase === 'BRIEFING' && authChecked && Boolean(profile) && !anyModalOpen && !missionSummary;
+  const titleCardOpen = showTitleCard && !anyModalOpen && !missionSummary;
+  const cinemaBannerOpen = Boolean(gameState.cinemaBanner) && !titleCardOpen && !anyModalOpen && !missionSummary;
+  const visibleDialogue =
+    anyModalOpen || missionSummary || titleCardOpen || cinemaBannerOpen || briefingOpen ? null : dialogue;
+
+  const openOnly = (open: 'acts' | 'audio' | 'leaderboard' | 'auth') => {
+    setShowActSelect(open === 'acts');
+    setShowAudioSettings(open === 'audio');
+    setShowLeaderboard(open === 'leaderboard');
+    if (open === 'auth') setShowAuthModal(true);
+  };
+
+  const advanceDialogue = () => setDialogueQueue((prev) => prev.slice(1));
+
+  const cycleDialogueLanguage = () => {
+    setDialogueLanguage((prev) => {
+      const next: DialogueLanguage = prev === 'both' ? 'tanglish' : prev === 'tanglish' ? 'english' : 'both';
+      try {
+        window.localStorage.setItem('hukum2_dialogue_language', next);
+      } catch {
+        /* private mode: keep in-memory choice */
+      }
+      return next;
+    });
+  };
+
+  // Auto-advance the head of the dialogue queue after its reading time.
+  useEffect(() => {
+    if (!dialogue) return;
+    const timer = window.setTimeout(advanceDialogue, dialogueDurationMs(dialogue));
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dialogue?.id, dialogueQueue.length]);
+
   useEffect(() => {
     engineRef.current?.setInputBlocked(
-      !profile || showAuthModal || showLeaderboard || showActSelect || showAudioSettings || showTitleCard
+      !profile ||
+        showAuthModal ||
+        showLeaderboard ||
+        showActSelect ||
+        showAudioSettings ||
+        showTitleCard ||
+        Boolean(missionSummary)
     );
-  }, [profile, showAuthModal, showLeaderboard, showActSelect, showAudioSettings, showTitleCard]);
+  }, [profile, showAuthModal, showLeaderboard, showActSelect, showAudioSettings, showTitleCard, missionSummary]);
 
   useEffect(() => {
     fetch(`${import.meta.env.BASE_URL}api/analytics/track`, {
@@ -145,7 +216,6 @@ export const App: React.FC = () => {
     engineRef.current = engine;
 
     let cancelled = false;
-    let dialogueTimer: number | null = null;
 
     engine.onFatalError = (err) => {
       if (cancelled) return;
@@ -160,12 +230,15 @@ export const App: React.FC = () => {
       setGameState(nextState);
     };
 
-    engine.onDialogueBeat = (beat, durationMs = 5500) => {
-      setDialogue(beat);
-      if (dialogueTimer) window.clearTimeout(dialogueTimer);
-      dialogueTimer = window.setTimeout(() => {
-        setDialogue(null);
-      }, durationMs);
+    engine.onDialogueBeat = (beat) => {
+      // Duration is derived from word count in the queue effect above;
+      // the engine's suggested duration is intentionally ignored.
+      setDialogueQueue((prev) => (prev.some((b) => b.id === beat.id) ? prev : [...prev.slice(-3), beat]));
+      setDialogueHistory((prev) => {
+        const next = prev[prev.length - 1]?.id === beat.id ? prev : [...prev.slice(-19), beat];
+        dialogueHistoryRef.current = next;
+        return next;
+      });
     };
 
     engine.onFloatingEvent = (text, tone = 'gold') => {
@@ -177,6 +250,16 @@ export const App: React.FC = () => {
     };
 
     engine.onMissionEnd = (summary) => {
+      // Capture the closing beat (victory/busted/epilogue) for the result card.
+      const closing = [...dialogueHistoryRef.current]
+        .reverse()
+        .find(
+          (b) =>
+            b.actId === summary.actId &&
+            (b.trigger === (summary.victory ? 'victory' : 'busted') || b.trigger === 'epilogue')
+        );
+      setEndDialogue(closing ?? null);
+      setDialogueQueue([]);
       setMissionSummary(summary);
       if (summary.victory) {
         confetti({
@@ -251,7 +334,6 @@ export const App: React.FC = () => {
 
     return () => {
       cancelled = true;
-      if (dialogueTimer) window.clearTimeout(dialogueTimer);
       engine.destroy();
       engineRef.current = null;
     };
@@ -279,7 +361,8 @@ export const App: React.FC = () => {
       Math.min(JAILER_SEQUENCES.length, nextProfile.last_played_level || hydrated.lastPlayedAct || 1)
     );
     setMissionSummary(null);
-    setDialogue(null);
+    setDialogueQueue([]);
+    setEndDialogue(null);
     engineRef.current?.loadSequence(startSeqId, false);
     setShowAuthModal(false);
     engineRef.current?.setInputBlocked(false);
@@ -290,7 +373,8 @@ export const App: React.FC = () => {
     setProfile(null);
     setDossier(resetDossier());
     setMissionSummary(null);
-    setDialogue(null);
+    setDialogueQueue([]);
+    setEndDialogue(null);
     engineRef.current?.setInputBlocked(true);
     engineRef.current?.loadSequence(1, false);
     setShowAuthModal(true);
@@ -298,7 +382,8 @@ export const App: React.FC = () => {
 
   const handleSelectSequence = (seqId: number) => {
     setMissionSummary(null);
-    setDialogue(null);
+    setDialogueQueue([]);
+    setEndDialogue(null);
     const updated = setLastPlayedAct(seqId);
     setDossier(updated);
     if (profile) {
@@ -332,7 +417,8 @@ export const App: React.FC = () => {
       return;
     }
     setMissionSummary(null);
-    setDialogue(null);
+    setDialogueQueue([]);
+    setEndDialogue(null);
     engineRef.current?.loadSequence(gameState.seqId, true);
   };
 
@@ -360,8 +446,8 @@ export const App: React.FC = () => {
 
       <CinemaOverlay
         letterboxActive={gameState.letterboxActive}
-        banner={gameState.cinemaBanner}
-        showTitleCard={showTitleCard}
+        banner={cinemaBannerOpen ? gameState.cinemaBanner : null}
+        showTitleCard={titleCardOpen}
         onSkipTitleCard={() => {
           setShowTitleCard(false);
           engineRef.current?.setInputBlocked(false);
@@ -373,9 +459,12 @@ export const App: React.FC = () => {
         sequence={currentSeq}
         state={gameState}
         profile={profile}
-        dialogue={dialogue}
+        dialogue={visibleDialogue}
+        dialogueHistory={dialogueHistory}
+        dialogueLanguage={dialogueLanguage}
+        onCycleDialogueLanguage={cycleDialogueLanguage}
         floatingEvents={floatingEvents}
-        onDismissDialogue={() => setDialogue(null)}
+        onDismissDialogue={advanceDialogue}
         onToggleAim={() => engineRef.current?.toggleAim()}
         onPrimaryAttack={() => engineRef.current?.performPrimaryAttack()}
         onContextAction={() => engineRef.current?.triggerContextAction()}
@@ -383,14 +472,19 @@ export const App: React.FC = () => {
         onWhistle={() => engineRef.current?.triggerCigarToss()}
         onTriggerHukum={() => engineRef.current?.triggerHukumOverdrive()}
         onSummonAlly={() => engineRef.current?.summonAllyCameo()}
-        onOpenSequences={() => setShowActSelect(true)}
-        onOpenLeaderboard={() => setShowLeaderboard(true)}
-        onOpenAuth={() => setShowAuthModal(true)}
-        onOpenAudio={() => setShowAudioSettings(true)}
+        onOpenSequences={() => openOnly('acts')}
+        onOpenLeaderboard={() => openOnly('leaderboard')}
+        onOpenAuth={() => openOnly('auth')}
+        onOpenAudio={() => openOnly('audio')}
         onRestart={handleRestart}
       />
 
-      {gameState.phase !== 'BRIEFING' && gameState.phase !== 'INTRO_WALK' && profile && !showAuthModal && (
+      {gameState.phase !== 'BRIEFING' &&
+        gameState.phase !== 'INTRO_WALK' &&
+        profile &&
+        !anyModalOpen &&
+        !missionSummary &&
+        !titleCardOpen && (
         <MobileTouchControls
           onMoveVector={(dx, dz) => engineRef.current?.setTouchMoveVector(dx, dz)}
           onTriggerTrap={() => engineRef.current?.triggerContextAction()}
@@ -401,23 +495,25 @@ export const App: React.FC = () => {
         />
       )}
 
-      {gameState.phase === 'BRIEFING' && authChecked && profile && !showAuthModal && (
+      {briefingOpen && (
         <MissionBriefingModal
           sequence={currentSeq}
           onDeploy={handleDeploy}
-          onSelectSequence={() => setShowActSelect(true)}
+          onSelectSequence={() => openOnly('acts')}
         />
       )}
 
-      {missionSummary && (
+      {resultOpen && missionSummary && (
         <CampaignResultModal
           summary={missionSummary}
+          endDialogue={endDialogue}
+          dialogueLanguage={dialogueLanguage}
           hasNextAct={gameState.seqId < JAILER_SEQUENCES.length}
           onReplay={handleRestart}
           onNextAct={handleNextSequence}
           onOpenActs={() => {
             setMissionSummary(null);
-            setShowActSelect(true);
+            openOnly('acts');
           }}
         />
       )}
@@ -440,8 +536,12 @@ export const App: React.FC = () => {
         onClose={() => setShowLeaderboard(false)}
       />
 
+      <footer className="pointer-events-none fixed bottom-1 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap text-xs text-stone-400/90 sm:block">
+        {FAN_DISCLAIMER}
+      </footer>
+
       <GoogleAuthModal
-        isOpen={authChecked && (!profile || showAuthModal)}
+        isOpen={authOpen}
         onClose={() => {
           if (profile) setShowAuthModal(false);
         }}

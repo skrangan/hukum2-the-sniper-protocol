@@ -62,17 +62,23 @@ export function createTacticalBadge(text: string, hexColor: string): THREE.Sprit
   ctx.roundRect(12, 12, 488, 72, 22);
   ctx.stroke();
 
-  ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
+  const label = text.toUpperCase();
+  let fontSize = 34;
+  ctx.font = `bold ${fontSize}px system-ui, -apple-system, sans-serif`;
+  while (fontSize > 20 && ctx.measureText(label).width > 452) {
+    fontSize -= 2;
+    ctx.font = `bold ${fontSize}px system-ui, -apple-system, sans-serif`;
+  }
   ctx.fillStyle = '#fefce8';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text.toUpperCase(), 256, 49);
+  ctx.fillText(label, 256, 49);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(2.3, 0.44, 1);
+  sprite.scale.set(1.95, 0.37, 1);
   return sprite;
 }
 

@@ -23,12 +23,16 @@ import { CreedEngineState } from '../game/three/JailerCreedEngine3D';
 import { SequenceConfig, DialogueBeat } from '../data/campaignData';
 import { UserProfile } from '../api/client';
 import { CharacterPortrait } from './CharacterPortrait';
+import type { DialogueLanguage } from '../App';
 
 interface GameHUDProps {
   sequence: SequenceConfig;
   state: CreedEngineState;
   profile: UserProfile | null;
   dialogue: DialogueBeat | null;
+  dialogueHistory?: DialogueBeat[];
+  dialogueLanguage?: DialogueLanguage;
+  onCycleDialogueLanguage?: () => void;
   floatingEvents: { id: number; text: string; tone: string }[];
   onDismissDialogue: () => void;
   onToggleAim: () => void;
@@ -57,6 +61,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   state,
   profile,
   dialogue,
+  dialogueHistory = [],
+  dialogueLanguage = 'both',
+  onCycleDialogueLanguage,
   floatingEvents,
   onDismissDialogue,
   onToggleAim,
@@ -73,6 +80,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onRestart
 }) => {
   const [tutorialDismissed, setTutorialDismissed] = useState(false);
+  const [showDialogueHistory, setShowDialogueHistory] = useState(false);
   const hukumReady = state.hukumCharge >= 100;
   const showOnboarding =
     sequence.id === 1 &&
@@ -102,7 +110,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <div className="text-xs sm:text-sm font-black tracking-wider text-amber-400 uppercase font-display truncate">
                 HUKUM 2 <span className="text-white">· JAILER 2</span>
               </div>
-              <div className="text-[10px] font-mono text-stone-400 truncate">
+              <div className="text-xs font-mono text-stone-400 truncate">
                 {sequence.seqLabel}: {sequence.title}
               </div>
             </div>
@@ -163,11 +171,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       </header>
 
       {/* Top-Left Telemetry, Active Quest & Combo State */}
-      <div className="pointer-events-none absolute top-16 left-3 sm:left-5 z-20 w-64 sm:w-80 space-y-2">
+      <div className="pointer-events-none absolute top-16 left-3 sm:left-5 z-20 w-72 sm:w-80 max-w-[calc(100vw-1.5rem)] space-y-2">
         <div className="bg-slate-950/88 backdrop-blur-xl border border-white/10 rounded-2xl p-3 shadow-xl space-y-2">
           <div className="flex items-center justify-between">
             <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase border ${
+              className={`px-2 py-0.5 rounded-full text-xs font-mono font-bold uppercase border ${
                 state.stealthState === 'HIDDEN'
                   ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
                   : state.stealthState === 'COMBAT'
@@ -193,12 +201,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           >
             <div className="flex items-center gap-1.5 min-w-0">
               <Target className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="text-[11px] font-mono font-bold text-amber-100 truncate">
+              <span className="text-xs font-mono font-bold text-amber-100 truncate">
                 {state.activeObjectiveText}
               </span>
             </div>
             {state.objectiveDistanceM !== null && state.objectiveDistanceM > 0 && (
-              <span className="text-[10px] font-mono font-black text-amber-300 shrink-0">
+              <span className="text-xs font-mono font-black text-amber-300 shrink-0">
                 {state.objectiveDistanceM}m
               </span>
             )}
@@ -206,7 +214,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
           {/* Composure / HP */}
           <div>
-            <div className="flex justify-between text-[10px] font-mono uppercase mb-0.5">
+            <div className="flex justify-between text-xs font-mono uppercase mb-0.5">
               <span className="text-stone-300 font-bold">Composure / HP</span>
               <span className={state.composure < 35 ? 'text-red-400 font-bold' : 'text-emerald-400 font-bold'}>
                 {Math.round(state.composure)}%
@@ -224,7 +232,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
           {/* HUKUM Overdrive Bar */}
           <div>
-            <div className="flex justify-between text-[10px] font-mono uppercase mb-0.5">
+            <div className="flex justify-between text-xs font-mono uppercase mb-0.5">
               <span className="text-amber-300 font-bold flex items-center gap-1">
                 <Flame className="w-3 h-3" /> HUKUM Overdrive [R]
               </span>
@@ -245,7 +253,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           {/* Live Aura Combo Streak */}
           {state.comboCount > 0 && (
             <div className="pt-1 border-t border-white/10">
-              <div className="flex items-center justify-between text-[10px] font-mono font-black uppercase mb-0.5">
+              <div className="flex items-center justify-between text-xs font-mono font-black uppercase mb-0.5">
                 <span className="text-orange-300">AURA COMBO · {state.comboCount} HIT</span>
                 <span className="text-amber-300">{state.comboMultiplier}x PTS</span>
               </div>
@@ -259,7 +267,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           )}
 
           {/* Objectives Summary */}
-          <div className="flex items-center justify-between text-[10px] font-mono text-stone-300 pt-1 border-t border-white/10">
+          <div className="flex items-center justify-between text-xs font-mono text-stone-300 pt-1 border-t border-white/10">
             <span>Hostiles: <strong className="text-white">{state.aliveEnemies}</strong></span>
             <span>Sabotage: <strong className="text-amber-300">{state.sabotageDone}/{state.sabotageTotal}</strong></span>
             <span>Takedowns: <strong className="text-cyan-300">{state.assassinations}</strong></span>
@@ -268,7 +276,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           {/* Boss HP Bar */}
           {state.bossName && (
             <div className="pt-1 border-t border-white/10">
-              <div className="flex justify-between text-[10px] font-mono uppercase mb-0.5">
+              <div className="flex justify-between text-xs font-mono uppercase mb-0.5">
                 <span className="text-red-400 font-bold">{state.bossName}</span>
                 <span className="text-white font-bold">{state.bossHp}%</span>
               </div>
@@ -284,7 +292,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           {/* Act 2 Viji Suspicion */}
           {sequence.stealthViji && (
             <div>
-              <div className="flex justify-between text-[10px] font-mono uppercase mb-0.5">
+              <div className="flex justify-between text-xs font-mono uppercase mb-0.5">
                 <span className="text-rose-300 font-bold flex items-center gap-1">
                   <Eye className="w-3 h-3" /> Viji Suspicion
                 </span>
@@ -299,7 +307,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
         {/* Camera Lock Tip */}
         {state.phase === 'PLAYING' && !state.pointerLocked && (
-          <div className="px-3 py-1 rounded-xl bg-black/70 border border-white/10 text-[10px] font-mono text-stone-300">
+          <div className="px-3 py-1 rounded-xl bg-black/70 border border-white/10 text-xs font-mono text-stone-300">
             Click arena or drag mouse to orbit camera · ESC to free cursor
           </div>
         )}
@@ -312,7 +320,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           className="fixed bottom-20 sm:bottom-16 left-3 sm:left-5 z-25 w-64 sm:w-72 rounded-2xl bg-slate-950/90 backdrop-blur-xl border border-amber-500/35 p-3 shadow-2xl hidden sm:block"
         >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] font-mono font-black uppercase tracking-widest text-amber-400">
+            <span className="text-xs font-mono font-black uppercase tracking-widest text-amber-400">
               ACT 01 // FIELD ONBOARDING
             </span>
             <button
@@ -324,7 +332,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
-          <ol className="space-y-1.5 text-[11px] leading-snug">
+          <ol className="space-y-1.5 text-xs leading-snug">
             {ONBOARDING_STEPS.map((label, idx) => {
               const done = state.tutorialStep > idx;
               const current = state.tutorialStep === idx;
@@ -350,7 +358,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
       {/* Dynamic Context Action Prompt */}
       {state.contextAction && (
-        <div className="fixed bottom-40 sm:bottom-28 left-1/2 -translate-x-1/2 z-30">
+        <div className={`fixed left-1/2 -translate-x-1/2 z-30 ${dialogue ? 'bottom-72 sm:bottom-40' : 'bottom-40 sm:bottom-28'}`}>
           <button
             type="button"
             onClick={onContextAction}
@@ -437,34 +445,91 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               </g>
             </svg>
           </div>
-          <span className="mt-1 text-[9px] font-mono font-bold uppercase tracking-widest text-amber-300/90 bg-slate-950/85 px-2 py-0.5 rounded-full border border-amber-500/30">
+          <span className="mt-1 text-xs font-mono font-bold uppercase tracking-widest text-amber-300/90 bg-slate-950/85 px-2 py-0.5 rounded-full border border-amber-500/30">
             RADAR
           </span>
         </div>
       )}
 
-      {/* Scene-Validated Dialogue Banner */}
+      {/* Scene-Validated Dialogue Banner — tap to advance the queue */}
       {dialogue && (
-        <div
-          onClick={onDismissDialogue}
-          className="cursor-pointer fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-xl"
-        >
-          <div className="bg-slate-950/92 backdrop-blur-xl border border-amber-500/45 rounded-2xl p-3 flex items-center gap-3 shadow-2xl">
+        <div className="fixed bottom-44 sm:bottom-10 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-1.5rem)] max-w-xl">
+          {showDialogueHistory && dialogueHistory.length > 0 && (
+            <div className="mb-2 max-h-44 overflow-y-auto rounded-2xl border border-white/15 bg-slate-950/95 p-3 shadow-2xl">
+              <p className="mb-1.5 text-xs font-mono font-black uppercase tracking-widest text-amber-400">
+                Dialogue history
+              </p>
+              <ol className="space-y-2">
+                {[...dialogueHistory].reverse().map((beat, i) => (
+                  <li key={`${beat.id}-${i}`} className="text-xs leading-snug">
+                    <span className="font-black uppercase tracking-wide text-amber-300">{beat.speaker}: </span>
+                    {dialogueLanguage !== 'english' && <span className="text-amber-100">{beat.tanglish} </span>}
+                    {dialogueLanguage !== 'tanglish' && <span className="italic text-stone-300">{beat.english}</span>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label="Advance dialogue"
+            onClick={onDismissDialogue}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onDismissDialogue();
+              }
+            }}
+            className="cursor-pointer bg-slate-950/92 backdrop-blur-xl border border-amber-500/45 rounded-2xl p-3 flex items-center gap-3 shadow-2xl"
+          >
             <CharacterPortrait
               portraitKey={dialogue.portraitKey}
               className="w-12 h-12 rounded-xl border border-amber-400/60"
             />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-widest text-amber-400">
-                <Volume2 className="w-3 h-3 shrink-0" />
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-amber-400">
+                <Volume2 className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{dialogue.roleTitle}</span>
               </div>
-              <p className="text-xs sm:text-sm font-bold text-amber-200 leading-snug mt-0.5">
-                &ldquo;{dialogue.tanglish}&rdquo;
-              </p>
-              <p className="text-[11px] text-stone-300 italic leading-snug mt-0.5">
-                &ldquo;{dialogue.english}&rdquo;
-              </p>
+              {dialogueLanguage !== 'english' && (
+                <p className="text-sm sm:text-base font-bold text-amber-200 leading-snug mt-0.5">
+                  &ldquo;{dialogue.tanglish}&rdquo;
+                </p>
+              )}
+              {dialogueLanguage !== 'tanglish' && (
+                <p className="text-xs sm:text-sm text-stone-300 italic leading-snug mt-0.5">
+                  &ldquo;{dialogue.english}&rdquo;
+                </p>
+              )}
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <span className="text-xs font-mono text-stone-400">Tap to continue ▸</span>
+                {dialogueHistory.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowDialogueHistory((v) => !v);
+                    }}
+                    className="rounded-full border border-white/20 bg-white/5 px-2 py-0.5 text-xs font-bold text-stone-200"
+                  >
+                    {showDialogueHistory ? 'Hide history' : 'History'}
+                  </button>
+                )}
+                {onCycleDialogueLanguage && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCycleDialogueLanguage();
+                    }}
+                    className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-bold text-amber-200"
+                    title="Dialogue language: Tanglish + English, Tanglish only, or English only"
+                  >
+                    {dialogueLanguage === 'both' ? 'Tanglish + English' : dialogueLanguage === 'tanglish' ? 'Tanglish' : 'English'}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

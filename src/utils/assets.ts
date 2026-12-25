@@ -17,5 +17,6 @@ export const PORTRAIT_FILES: Record<PortraitKey, string> = {
   kantha: 'assets/portraits/kantha.jpg',
   mathew: 'assets/portraits/mathew.jpg',
   bodhi: 'assets/portraits/bodhi.jpg',
+  chakri: 'assets/portraits/chakri.jpg',
   poster: 'assets/portraits/poster.jpg'
 };

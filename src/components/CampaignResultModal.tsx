@@ -1,11 +1,15 @@
 import React from 'react';
 import { Star, RotateCcw, ArrowRight, Crosshair, Clock, Trophy, AlertTriangle, Skull, Award, Flame } from 'lucide-react';
 import { MissionSummary } from '../game/three/JailerCreedEngine3D';
-import { JAILER_SEQUENCES } from '../data/campaignData';
+import { DialogueBeat, JAILER_SEQUENCES } from '../data/campaignData';
+import type { DialogueLanguage } from '../App';
 import { CharacterPortrait } from './CharacterPortrait';
 
 interface CampaignResultModalProps {
   summary: MissionSummary;
+  /** Closing beat captured live from the dialogue queue, when available. */
+  endDialogue?: DialogueBeat | null;
+  dialogueLanguage?: DialogueLanguage;
   hasNextAct: boolean;
   onReplay: () => void;
   onNextAct: () => void;
@@ -14,6 +18,8 @@ interface CampaignResultModalProps {
 
 export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
   summary,
+  endDialogue = null,
+  dialogueLanguage = 'both',
   hasNextAct,
   onReplay,
   onNextAct,
@@ -22,11 +28,25 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
   const seconds = (summary.clearTimeMs / 1000).toFixed(1);
   const seq = JAILER_SEQUENCES.find((s) => s.id === summary.actId);
 
+  // Act 2's antagonist slot is Viji (stealth), but dying to her scouts is not
+  // being busted by her — only show Viji when she actually caught you.
+  const antagonistKey = seq?.antagonistPortraitKey || 'raju';
   const verdictPortraitKey = summary.victory
     ? 'tiger'
     : summary.bustedByViji
     ? 'viji'
-    : seq?.antagonistPortraitKey || 'raju';
+    : antagonistKey === 'viji'
+    ? 'dileep'
+    : antagonistKey;
+
+  // End dialogue: prefer the beat captured live; fall back to the act's
+  // scripted victory/busted beat so the closing line is never lost.
+  const closingBeat =
+    endDialogue && endDialogue.trigger !== 'epilogue'
+      ? endDialogue
+      : summary.victory
+      ? seq?.beats.victory
+      : seq?.beats.busted;
 
   const verdictLabel = summary.victory
     ? 'SCENE CLEARED'
@@ -48,7 +68,7 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
           className="w-20 h-20 mx-auto -mt-14 rounded-2xl border-2 border-amber-300 shadow-xl"
         />
 
-        <p className="text-[10px] font-mono uppercase tracking-widest text-amber-400 mt-3">
+        <p className="text-xs font-mono uppercase tracking-widest text-amber-400 mt-3">
           ACT 0{summary.actId} // {verdictLabel}
         </p>
 
@@ -82,7 +102,7 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
               <Award className="w-5 h-5 text-emerald-300" />
             </div>
             <div className="min-w-0">
-              <p className="text-[10px] font-mono font-bold uppercase tracking-widest text-emerald-300">
+              <p className="text-xs font-mono font-bold uppercase tracking-widest text-emerald-300">
                 REWARD UNLOCKED · {seq.rewardBadge}
               </p>
               <p className="text-xs font-bold text-white truncate">{seq.rewardTitle}</p>
@@ -90,9 +110,29 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
           </div>
         )}
 
+        {closingBeat && (
+          <div className="mb-4 p-3.5 rounded-2xl bg-slate-900/90 border border-amber-500/35 text-left flex items-center gap-3">
+            <CharacterPortrait
+              portraitKey={closingBeat.portraitKey}
+              className="w-12 h-12 rounded-xl border border-amber-400/60"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-mono font-bold uppercase tracking-widest text-amber-300">
+                {closingBeat.roleTitle}
+              </p>
+              {dialogueLanguage !== 'english' && (
+                <p className="text-sm font-bold text-amber-100 mt-1">&ldquo;{closingBeat.tanglish}&rdquo;</p>
+              )}
+              {dialogueLanguage !== 'tanglish' && (
+                <p className="text-xs text-stone-300 italic mt-1">&ldquo;{closingBeat.english}&rdquo;</p>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-2.5 my-4 bg-slate-900/90 p-3.5 rounded-2xl border border-white/10 text-left">
           <div>
-            <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+            <span className="text-xs font-mono text-slate-400 flex items-center gap-1">
               <Trophy className="w-3 h-3 text-amber-400" /> AURA SCORE
             </span>
             <div className="text-base font-black text-amber-400 font-mono">
@@ -101,7 +141,7 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
           </div>
 
           <div>
-            <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+            <span className="text-xs font-mono text-slate-400 flex items-center gap-1">
               <Clock className="w-3 h-3 text-sky-400" /> CLEAR TIME
             </span>
             <div className="text-base font-black text-white font-mono">
@@ -110,7 +150,7 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
           </div>
 
           <div>
-            <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+            <span className="text-xs font-mono text-slate-400 flex items-center gap-1">
               <Skull className="w-3 h-3 text-emerald-400" /> TAKEDOWNS / PARRY
             </span>
             <div className="text-base font-black text-white font-mono">
@@ -119,7 +159,7 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
           </div>
 
           <div>
-            <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+            <span className="text-xs font-mono text-slate-400 flex items-center gap-1">
               <Flame className="w-3 h-3 text-orange-400" /> MAX COMBO / ACC
             </span>
             <div className="text-base font-black text-white font-mono flex items-center gap-1.5">
@@ -141,13 +181,13 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
               className="w-12 h-12 rounded-xl border border-rose-400/60"
             />
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-mono font-bold uppercase tracking-widest text-rose-300">
+              <p className="text-xs font-mono font-bold uppercase tracking-widest text-rose-300">
                 {seq.beats.epilogue.roleTitle}
               </p>
               <p className="text-xs font-bold text-white italic mt-1">
                 {seq.beats.epilogue.tanglish}
               </p>
-              <p className="text-[11px] text-rose-200/90 mt-1">
+              <p className="text-xs text-rose-200/90 mt-1">
                 {seq.beats.epilogue.english}
               </p>
             </div>
@@ -183,6 +223,10 @@ export const CampaignResultModal: React.FC<CampaignResultModalProps> = ({
             </button>
           )}
         </div>
+
+        <p className="mt-4 text-xs leading-relaxed text-stone-400">
+          Unofficial fan-made tribute — not affiliated with or endorsed by the Jailer filmmakers, cast, or rights holders.
+        </p>
       </div>
     </div>
   );
