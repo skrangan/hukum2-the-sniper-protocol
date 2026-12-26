@@ -102,18 +102,148 @@ router.get('/public-stats', async (_req, res) => {
   }
 });
 
-// Owner analytics summary (protected by ANALYTICS_ADMIN_KEY)
-router.get('/summary', async (req, res) => {
+function extractAdminKey(req: Request, allowQueryKey: boolean): string {
+  const headerKey = req.headers['x-admin-key'];
+  if (typeof headerKey === 'string' && headerKey.trim()) {
+    return headerKey.trim();
+  }
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  if (allowQueryKey && typeof req.query.key === 'string' && req.query.key.trim()) {
+    return req.query.key.trim();
+  }
+  return '';
+}
+
+function verifyAdminKey(
+  req: Request,
+  res: import('express').Response,
+  opts: { allowQueryKey?: boolean } = {}
+): boolean {
   const expectedKey = process.env.ANALYTICS_ADMIN_KEY || '';
   if (!expectedKey) {
-    return res.status(503).json({ error: 'Analytics admin key is not configured on the server.' });
+    res.status(503).json({ error: 'Analytics admin key is not configured on the server.' });
+    return false;
   }
 
-  const providedKey = String(req.headers['x-admin-key'] || req.query.key || '');
+  const providedKey = extractAdminKey(req, Boolean(opts.allowQueryKey));
   const a = Buffer.from(providedKey);
   const b = Buffer.from(expectedKey);
   if (a.length === 0 || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return res.status(401).json({ error: 'Invalid or missing Analytics Admin Key.' });
+    res.status(401).json({ error: 'Invalid or missing Analytics Admin Key.' });
+    return false;
+  }
+  return true;
+}
+
+// Agent-readable, strictly PII-free admin signup & act-progress telemetry (protected by ANALYTICS_ADMIN_KEY header)
+router.get('/signups', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+
+  if (!verifyAdminKey(req, res, { allowQueryKey: false })) {
+    return;
+  }
+
+  try {
+    const [signupsRes, highestActRes, lastPlayedActRes, completedActsRes, progressSummaryRes] = await Promise.all([
+      query(`
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '24 hours')::int AS last_24h,
+          COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::int AS last_7d,
+          COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days')::int AS last_30d,
+          MAX(created_at) AS last_signup_at
+        FROM public.profiles
+      `),
+      query(`
+        SELECT
+          LEAST(GREATEST(COALESCE(highest_level_unlocked, 1), 1), 5)::int AS act,
+          COUNT(*)::int AS users
+        FROM public.profiles
+        GROUP BY 1
+        ORDER BY 1 ASC
+      `),
+      query(`
+        SELECT
+          LEAST(GREATEST(COALESCE(last_played_level, 1), 1), 5)::int AS act,
+          COUNT(*)::int AS users
+        FROM public.profiles
+        GROUP BY 1
+        ORDER BY 1 ASC
+      `),
+      query(`
+        SELECT
+          LEAST(GREATEST(level_number, 1), 5)::int AS act,
+          COUNT(*)::int AS completions,
+          COUNT(*) FILTER (WHERE stars_earned >= 3)::int AS three_star_clears
+        FROM public.level_progress
+        WHERE status = 'completed'
+        GROUP BY 1
+        ORDER BY 1 ASC
+      `),
+      query(`
+        SELECT
+          COUNT(DISTINCT user_id)::int AS users_with_any_progress,
+          COUNT(*) FILTER (WHERE status = 'completed')::int AS total_completed_act_runs
+        FROM public.level_progress
+      `)
+    ]);
+
+    const s = signupsRes.rows[0] || {};
+    const ps = progressSummaryRes.rows[0] || {};
+
+    const highestMap = new Map<number, number>(
+      highestActRes.rows.map((r: { act: number; users: number }) => [Number(r.act), Number(r.users)])
+    );
+    const lastPlayedMap = new Map<number, number>(
+      lastPlayedActRes.rows.map((r: { act: number; users: number }) => [Number(r.act), Number(r.users)])
+    );
+    const completedMap = new Map<number, { completions: number; threeStarClears: number }>(
+      completedActsRes.rows.map((r: { act: number; completions: number; three_star_clears: number }) => [
+        Number(r.act),
+        { completions: Number(r.completions), threeStarClears: Number(r.three_star_clears) }
+      ])
+    );
+
+    const acts = [1, 2, 3, 4, 5];
+
+    return res.json({
+      asOf: new Date().toISOString(),
+      timezone: 'UTC',
+      scope: 'shared_kash_profiles',
+      note: 'public.profiles is shared across HUKUM 2, Stocks, Mortgage, and Timer on kash.sh; actDistribution reflects HUKUM 2 progression.',
+      signups: {
+        total: Number(s.total || 0),
+        last24h: Number(s.last_24h || 0),
+        last7d: Number(s.last_7d || 0),
+        last30d: Number(s.last_30d || 0),
+        lastSignupAt: s.last_signup_at ? new Date(s.last_signup_at).toISOString() : null
+      },
+      actDistribution: {
+        byHighestActUnlocked: acts.map((act) => ({ act, users: highestMap.get(act) || 0 })),
+        byLastPlayedAct: acts.map((act) => ({ act, users: lastPlayedMap.get(act) || 0 })),
+        completedActs: acts.map((act) => ({
+          act,
+          completions: completedMap.get(act)?.completions || 0,
+          threeStarClears: completedMap.get(act)?.threeStarClears || 0
+        })),
+        usersWithAnyProgress: Number(ps.users_with_any_progress || 0),
+        totalCompletedActRuns: Number(ps.total_completed_act_runs || 0)
+      }
+    });
+  } catch (err) {
+    console.error('Error in /api/analytics/signups:', err);
+    return res.status(500).json({ error: 'Failed to load signup metrics' });
+  }
+});
+
+// Owner analytics summary (protected by ANALYTICS_ADMIN_KEY)
+router.get('/summary', async (req, res) => {
+  if (!verifyAdminKey(req, res, { allowQueryKey: true })) {
+    return;
   }
 
   try {
