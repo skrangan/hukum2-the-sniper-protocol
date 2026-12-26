@@ -7,6 +7,7 @@ import authRoutes from './routes/auth.js';
 import playerRoutes from './routes/player.js';
 import leaderboardRoutes from './routes/leaderboard.js';
 import analyticsRoutes from './routes/analytics.js';
+import outreachRoutes from './routes/outreach.js';
 
 dotenv.config();
 
@@ -18,6 +19,7 @@ const PORT = process.env.PORT || 5001;
 
 app.use(cors());
 app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
 
 // Redirect old Render domain permanently to kash.sh/hukum2/
 app.use((req, res, next) => {
@@ -47,6 +49,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/player', playerRoutes);
 app.use('/api/leaderboard', leaderboardRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/outreach', outreachRoutes);
 
 // In production, serve the built static Vite frontend
 const distPath = path.join(__dirname, '../../dist');

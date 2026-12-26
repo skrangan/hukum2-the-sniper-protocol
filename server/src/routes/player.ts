@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { query } from '../db.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
 import { recordSiteEvent } from './analytics.js';
+import { sanitizeProfile } from '../utils/outreach.js';
 
 const router = Router();
 
@@ -67,16 +68,14 @@ router.post('/save-level', authMiddleware, async (req: AuthenticatedRequest, res
       WHERE id = $2;
     `, [nextLevel, userId]);
 
-    // Fetch updated user stats without exposing password_hash
+    // Fetch updated user stats without exposing password_hash or outreach token internals
     const updatedProfile = await query('SELECT * FROM public.profiles WHERE id = $1', [userId]);
     const updatedProgress = await query(
       'SELECT * FROM public.level_progress WHERE user_id = $1 ORDER BY level_number ASC',
       [userId]
     );
 
-    const safeProfile = updatedProfile.rows[0]
-      ? (({ password_hash, ...rest }) => rest)(updatedProfile.rows[0])
-      : null;
+    const safeProfile = updatedProfile.rows[0] ? sanitizeProfile(updatedProfile.rows[0]) : null;
 
     recordSiteEvent({
       app: 'hukum2',

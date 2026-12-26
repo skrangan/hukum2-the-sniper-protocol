@@ -2,6 +2,8 @@ import { Router, Request } from 'express';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { query } from '../db.js';
+import { verifyAdminKey } from '../middleware/adminAuth.js';
+import { getOutreachCounts } from '../utils/outreach.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'tiger_muthuvel_pandian_hukum_secret_key_2026_mass';
@@ -102,45 +104,10 @@ router.get('/public-stats', async (_req, res) => {
   }
 });
 
-function extractAdminKey(req: Request, allowQueryKey: boolean): string {
-  const headerKey = req.headers['x-admin-key'];
-  if (typeof headerKey === 'string' && headerKey.trim()) {
-    return headerKey.trim();
-  }
-  const authHeader = req.headers.authorization;
-  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-    return authHeader.slice(7).trim();
-  }
-  if (allowQueryKey && typeof req.query.key === 'string' && req.query.key.trim()) {
-    return req.query.key.trim();
-  }
-  return '';
-}
-
-function verifyAdminKey(
-  req: Request,
-  res: import('express').Response,
-  opts: { allowQueryKey?: boolean } = {}
-): boolean {
-  const expectedKey = process.env.ANALYTICS_ADMIN_KEY || '';
-  if (!expectedKey) {
-    res.status(503).json({ error: 'Analytics admin key is not configured on the server.' });
-    return false;
-  }
-
-  const providedKey = extractAdminKey(req, Boolean(opts.allowQueryKey));
-  const a = Buffer.from(providedKey);
-  const b = Buffer.from(expectedKey);
-  if (a.length === 0 || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    res.status(401).json({ error: 'Invalid or missing Analytics Admin Key.' });
-    return false;
-  }
-  return true;
-}
-
-// Agent-readable, strictly PII-free admin signup & act-progress telemetry (protected by ANALYTICS_ADMIN_KEY header)
+// Agent-readable, strictly PII-free admin signup, outreach consent & act-progress telemetry (protected by ANALYTICS_ADMIN_KEY header)
 router.get('/signups', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Pragma', 'no-cache');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
 
   if (!verifyAdminKey(req, res, { allowQueryKey: false })) {
@@ -148,7 +115,7 @@ router.get('/signups', async (req, res) => {
   }
 
   try {
-    const [signupsRes, highestActRes, lastPlayedActRes, completedActsRes, progressSummaryRes] = await Promise.all([
+    const [signupsRes, highestActRes, lastPlayedActRes, completedActsRes, progressSummaryRes, outreachCounts] = await Promise.all([
       query(`
         SELECT
           COUNT(*)::int AS total,
@@ -189,7 +156,8 @@ router.get('/signups', async (req, res) => {
           COUNT(DISTINCT user_id)::int AS users_with_any_progress,
           COUNT(*) FILTER (WHERE status = 'completed')::int AS total_completed_act_runs
         FROM public.level_progress
-      `)
+      `),
+      getOutreachCounts()
     ]);
 
     const s = signupsRes.rows[0] || {};
@@ -214,6 +182,7 @@ router.get('/signups', async (req, res) => {
       asOf: new Date().toISOString(),
       timezone: 'UTC',
       scope: 'shared_kash_profiles',
+      containsPii: false,
       note: 'public.profiles is shared across HUKUM 2, Stocks, Mortgage, and Timer on kash.sh; actDistribution reflects HUKUM 2 progression.',
       signups: {
         total: Number(s.total || 0),
@@ -222,6 +191,7 @@ router.get('/signups', async (req, res) => {
         last30d: Number(s.last_30d || 0),
         lastSignupAt: s.last_signup_at ? new Date(s.last_signup_at).toISOString() : null
       },
+      outreach: outreachCounts,
       actDistribution: {
         byHighestActUnlocked: acts.map((act) => ({ act, users: highestMap.get(act) || 0 })),
         byLastPlayedAct: acts.map((act) => ({ act, users: lastPlayedMap.get(act) || 0 })),

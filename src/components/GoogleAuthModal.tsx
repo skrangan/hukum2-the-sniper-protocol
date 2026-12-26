@@ -48,6 +48,8 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [outreachConsent, setOutreachConsent] = useState(false);
+  const [prefSaving, setPrefSaving] = useState(false);
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [resetStage, setResetStage] = useState<'request' | 'verify'>('request');
@@ -72,6 +74,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
       spread: 60,
       origin: { y: 0.6 }
     });
+    setOutreachConsent(false);
     setSuccessMessage(msg);
     onLoginSuccess(data.profile, data.progress);
     setTimeout(() => {
@@ -88,7 +91,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
         throw new Error('No credential received from Google.');
       }
 
-      const data = await ApiClient.googleLogin(credentialResponse.credential);
+      const data = await ApiClient.googleLogin(credentialResponse.credential, outreachConsent);
       handleAuthSuccess(data, `Welcome back, ${data.profile.display_name}! Resuming Act ${Math.max(1, Math.min(5, data.profile.last_played_level || data.profile.highest_level_unlocked || 1))}.`);
     } catch (err: any) {
       console.error('Google Sign-In Error:', err);
@@ -130,13 +133,32 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     try {
       setLoading(true);
       setError(null);
-      const data = await ApiClient.register(email, password, displayName);
+      const data = await ApiClient.register(email, password, displayName, outreachConsent);
       handleAuthSuccess(data, `Operative dossier registered! Welcome, ${data.profile.display_name}.`);
     } catch (err: any) {
       console.error('Registration Error:', err);
       setError(err.message || 'Registration failed. Email may already be in use.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleOutreachPreferenceToggle = async (nextValue: boolean) => {
+    try {
+      setPrefSaving(true);
+      setError(null);
+      const res = await ApiClient.updateOutreachPreference(nextValue);
+      onLoginSuccess(res.profile);
+      setSuccessMessage(
+        nextValue
+          ? 'Opted in to new game & level announcement emails. Unsubscribe anytime.'
+          : 'Email updates preference withdrawn. You will not receive announcement emails.'
+      );
+      setTimeout(() => setSuccessMessage(null), 2500);
+    } catch (err: any) {
+      setError(err.message || 'Unable to update email preference right now.');
+    } finally {
+      setPrefSaving(false);
     }
   };
 
@@ -316,6 +338,26 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             </div>
 
+            {/* Email Updates Preference Toggle */}
+            <div className="bg-stone-900/80 border border-stone-800 rounded-2xl p-3 text-left space-y-1.5">
+              <label className="flex items-start space-x-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(profile?.outreach_consent && !profile?.outreach_unsubscribed_at)}
+                  disabled={prefSaving}
+                  onChange={(e) => handleOutreachPreferenceToggle(e.target.checked)}
+                  data-testid="auth-profile-outreach-toggle"
+                  className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-950 accent-amber-500 cursor-pointer"
+                />
+                <span className="text-xs font-bold text-stone-200 leading-snug">
+                  Email me about new games and new levels
+                </span>
+              </label>
+              <p className="text-[11px] text-stone-400 leading-relaxed pl-6">
+                Optional. Emails are only for new game &amp; level announcements, never sold or shared. Unsubscribe anytime here or via the link in every email.
+              </p>
+            </div>
+
             {/* Action Buttons */}
             <div className="flex space-x-2.5 pt-1">
               <button
@@ -403,6 +445,24 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
                   </div>
                   <p className="text-stone-300 text-[11px] leading-relaxed">
                     Sign in with your Google Account to preserve your high scores and resume gameplay from your last played sequence.
+                  </p>
+                </div>
+
+                <div className="bg-stone-900/70 border border-stone-800 rounded-xl p-2.5 text-left space-y-1">
+                  <label className="flex items-start space-x-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={outreachConsent}
+                      onChange={(e) => setOutreachConsent(e.target.checked)}
+                      data-testid="google-outreach-consent"
+                      className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-950 accent-amber-500 cursor-pointer flex-shrink-0"
+                    />
+                    <span className="text-xs font-semibold text-stone-200 leading-snug">
+                      Email me about new games and new levels
+                    </span>
+                  </label>
+                  <p className="text-[10px] text-stone-400 leading-relaxed pl-6">
+                    Optional. Emails are only for new game &amp; level announcements, never sold or shared. Unsubscribe anytime via the link in every email.
                   </p>
                 </div>
 
@@ -634,6 +694,24 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
                       className="w-full bg-stone-900 border border-stone-700 focus:border-amber-400 rounded-xl py-2.5 pl-9 pr-3 text-xs text-white placeholder-stone-500 outline-none transition"
                     />
                   </div>
+                </div>
+
+                <div className="bg-stone-900/70 border border-stone-800 rounded-xl p-2.5 space-y-1">
+                  <label className="flex items-start space-x-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={outreachConsent}
+                      onChange={(e) => setOutreachConsent(e.target.checked)}
+                      data-testid="register-outreach-consent"
+                      className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-950 accent-amber-500 cursor-pointer flex-shrink-0"
+                    />
+                    <span className="text-xs font-semibold text-stone-200 leading-snug">
+                      Email me about new games and new levels
+                    </span>
+                  </label>
+                  <p className="text-[10px] text-stone-400 leading-relaxed pl-6">
+                    Optional. Emails are only for new game &amp; level announcements, never sold or shared. Unsubscribe anytime via the link in every email.
+                  </p>
                 </div>
 
                 <button

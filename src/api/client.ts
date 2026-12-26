@@ -21,6 +21,10 @@ export interface UserProfile {
   total_aura_score: string | number;
   highest_level_unlocked: number;
   last_played_level?: number;
+  outreach_consent?: boolean;
+  outreach_consented_at?: string | null;
+  outreach_consent_source?: string | null;
+  outreach_unsubscribed_at?: string | null;
 }
 
 export interface LevelProgress {
@@ -84,11 +88,23 @@ export class ApiClient {
     return data;
   }
 
-  public static async register(email: string, password: string, displayName?: string) {
+  public static async register(
+    email: string,
+    password: string,
+    displayName?: string,
+    outreachConsent = false
+  ) {
     const res = await fetch(`${API_BASE}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, displayName })
+      body: JSON.stringify({
+        email,
+        password,
+        displayName,
+        sourceApp: 'hukum2',
+        outreachConsent: outreachConsent === true,
+        outreachSource: 'hukum2_signup'
+      })
     });
     const data = await parseJsonSafe(res);
     if (!res.ok) throw new Error(data.error || 'Registration failed');
@@ -131,16 +147,35 @@ export class ApiClient {
     return data;
   }
 
-  public static async googleLogin(credential: string) {
+  public static async googleLogin(credential: string, outreachConsent = false) {
     const res = await fetch(`${API_BASE}/auth/google`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ credential })
+      body: JSON.stringify({
+        credential,
+        sourceApp: 'hukum2',
+        outreachConsent: outreachConsent === true,
+        outreachSource: 'hukum2_google_signup'
+      })
     });
     const data = await parseJsonSafe(res);
     if (!res.ok) throw new Error(data.error || 'Google sign-in failed');
     this.setToken(data.token);
     return data;
+  }
+
+  public static async updateOutreachPreference(outreachConsent: boolean) {
+    const res = await fetch(`${API_BASE}/outreach/preference`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify({
+        outreachConsent: outreachConsent === true,
+        outreachSource: 'hukum2_profile'
+      })
+    });
+    const data = await parseJsonSafe(res);
+    if (!res.ok) throw new Error(data.error || 'Failed to update email preference');
+    return data as { ok: boolean; profile: UserProfile };
   }
 
   public static async setActiveLevel(levelNumber: number) {

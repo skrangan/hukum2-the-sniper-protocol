@@ -6,6 +6,11 @@ import nodemailer from 'nodemailer';
 import { query } from '../db.js';
 import { authMiddleware, AuthenticatedRequest } from '../middleware/auth.js';
 import { recordSiteEvent } from './analytics.js';
+import {
+  generateOutreachTokenRecord,
+  normalizeConsentSource,
+  sanitizeProfile
+} from '../utils/outreach.js';
 
 const router = Router();
 const googleClient = new OAuth2Client();
@@ -42,16 +47,10 @@ async function sendPasswordResetEmail(toEmail: string, displayName: string, code
   }
 }
 
-function sanitizeProfile(row: any) {
-  if (!row) return row;
-  const { password_hash: _ignored, ...safe } = row;
-  return safe;
-}
-
 // Google OAuth Sign-In Endpoint
 router.post('/google', async (req, res) => {
   try {
-    const { credential } = req.body;
+    const { credential, outreachConsent, outreachSource, sourceApp } = req.body;
     if (!credential) {
       return res.status(400).json({ error: 'Missing credential parameter' });
     }
@@ -86,23 +85,68 @@ router.post('/google', async (req, res) => {
     const cleanEmail = payload.email.trim().toLowerCase();
     const displayName = payload.name || 'Tiger Recruit';
     const avatarUrl = payload.picture || '';
+    const explicitOptIn = outreachConsent === true;
+    const cleanConsentSource = normalizeConsentSource(outreachSource, sourceApp, 'hukum2_google_signup');
 
     // Avoid email unique constraint conflict if an account already exists with this email
-    const existingByEmail = await query('SELECT id FROM public.profiles WHERE LOWER(email) = $1', [cleanEmail]);
-    const userId = existingByEmail.rows[0]?.id || `g_${payload.sub}`;
+    const existingByEmail = await query(
+      'SELECT id, outreach_consent, outreach_token_nonce, outreach_unsubscribe_token_hash FROM public.profiles WHERE LOWER(email) = $1',
+      [cleanEmail]
+    );
+    const existingUser = existingByEmail.rows[0] || null;
+    const userId = existingUser?.id || `g_${payload.sub}`;
 
-    if (existingByEmail.rows.length > 0) {
+    if (existingUser) {
+      // Preserve existing consent on re-login; only grant consent if explicitly opted in while currently not opted in.
+      if (explicitOptIn && !existingUser.outreach_consent) {
+        let nonce: string = existingUser.outreach_token_nonce;
+        let tokenHash: string = existingUser.outreach_unsubscribe_token_hash;
+        if (!nonce || !tokenHash) {
+          const pair = generateOutreachTokenRecord(userId);
+          nonce = pair.nonce;
+          tokenHash = pair.tokenHash;
+        }
+        await query(`
+          UPDATE public.profiles SET
+            display_name = $1,
+            avatar_url = $2,
+            last_login_at = NOW(),
+            outreach_consent = TRUE,
+            outreach_consented_at = NOW(),
+            outreach_consent_source = $3,
+            outreach_unsubscribed_at = NULL,
+            outreach_token_nonce = $4,
+            outreach_unsubscribe_token_hash = $5
+          WHERE id = $6;
+        `, [displayName, avatarUrl, cleanConsentSource, nonce, tokenHash, userId]);
+      } else {
+        await query(`
+          UPDATE public.profiles SET
+            display_name = $1,
+            avatar_url = $2,
+            last_login_at = NOW()
+          WHERE id = $3;
+        `, [displayName, avatarUrl, userId]);
+      }
+    } else if (explicitOptIn) {
+      const { nonce, tokenHash } = generateOutreachTokenRecord(userId);
       await query(`
-        UPDATE public.profiles SET
-          display_name = $1,
-          avatar_url = $2,
-          last_login_at = NOW()
-        WHERE id = $3;
-      `, [displayName, avatarUrl, userId]);
+        INSERT INTO public.profiles (
+          id, email, display_name, avatar_url, last_login_at,
+          outreach_consent, outreach_consented_at, outreach_consent_source,
+          outreach_unsubscribed_at, outreach_token_nonce, outreach_unsubscribe_token_hash
+        )
+        VALUES ($1, $2, $3, $4, NOW(), TRUE, NOW(), $5, NULL, $6, $7)
+        ON CONFLICT (id) DO UPDATE SET
+          email = EXCLUDED.email,
+          display_name = EXCLUDED.display_name,
+          avatar_url = EXCLUDED.avatar_url,
+          last_login_at = NOW();
+      `, [userId, cleanEmail, displayName, avatarUrl, cleanConsentSource, nonce, tokenHash]);
     } else {
       await query(`
-        INSERT INTO public.profiles (id, email, display_name, avatar_url, last_login_at)
-        VALUES ($1, $2, $3, $4, NOW())
+        INSERT INTO public.profiles (id, email, display_name, avatar_url, last_login_at, outreach_consent)
+        VALUES ($1, $2, $3, $4, NOW(), FALSE)
         ON CONFLICT (id) DO UPDATE SET
           email = EXCLUDED.email,
           display_name = EXCLUDED.display_name,
@@ -146,7 +190,7 @@ router.post('/google', async (req, res) => {
 // Operative Sign-Up with Email & Passcode
 router.post('/register', async (req, res) => {
   try {
-    const { email, password, displayName } = req.body;
+    const { email, password, displayName, outreachConsent, outreachSource, sourceApp } = req.body;
     if (!email || !email.includes('@')) {
       return res.status(400).json({ error: 'A valid operative email address is required.' });
     }
@@ -157,7 +201,7 @@ router.post('/register', async (req, res) => {
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = (displayName || cleanEmail.split('@')[0]).trim();
 
-    // Check if user already exists
+    // Check if user already exists (never modify existing consent on duplicate registration attempt)
     const existing = await query('SELECT id FROM public.profiles WHERE LOWER(email) = $1', [cleanEmail]);
     if (existing.rows.length > 0) {
       return res.status(409).json({ error: 'An operative account with this email already exists. Please sign in.' });
@@ -169,10 +213,31 @@ router.post('/register', async (req, res) => {
     const userId = `u_${crypto.randomBytes(8).toString('hex')}`;
     const avatarUrl = `https://api.dicebear.com/7.x/bottts/svg?seed=${cleanEmail}`;
 
-    await query(`
-      INSERT INTO public.profiles (id, email, display_name, password_hash, avatar_url, highest_level_unlocked, last_played_level, last_login_at)
-      VALUES ($1, $2, $3, $4, $5, 1, 1, NOW())
-    `, [userId, cleanEmail, cleanName, storedPassword, avatarUrl]);
+    const explicitOptIn = outreachConsent === true;
+    const cleanApp = typeof sourceApp === 'string' && sourceApp.trim() ? sourceApp.trim() : 'hukum2';
+
+    if (explicitOptIn) {
+      const cleanConsentSource = normalizeConsentSource(outreachSource, cleanApp, 'hukum2_signup');
+      const { nonce, tokenHash } = generateOutreachTokenRecord(userId);
+      await query(`
+        INSERT INTO public.profiles (
+          id, email, display_name, password_hash, avatar_url,
+          highest_level_unlocked, last_played_level, last_login_at,
+          outreach_consent, outreach_consented_at, outreach_consent_source,
+          outreach_unsubscribed_at, outreach_token_nonce, outreach_unsubscribe_token_hash
+        )
+        VALUES ($1, $2, $3, $4, $5, 1, 1, NOW(), TRUE, NOW(), $6, NULL, $7, $8)
+      `, [userId, cleanEmail, cleanName, storedPassword, avatarUrl, cleanConsentSource, nonce, tokenHash]);
+    } else {
+      await query(`
+        INSERT INTO public.profiles (
+          id, email, display_name, password_hash, avatar_url,
+          highest_level_unlocked, last_played_level, last_login_at,
+          outreach_consent
+        )
+        VALUES ($1, $2, $3, $4, $5, 1, 1, NOW(), FALSE)
+      `, [userId, cleanEmail, cleanName, storedPassword, avatarUrl]);
+    }
 
     await query(`
       INSERT INTO public.player_unlocks (user_id)
@@ -189,10 +254,10 @@ router.post('/register', async (req, res) => {
     const profileRes = await query('SELECT * FROM public.profiles WHERE id = $1', [userId]);
 
     recordSiteEvent({
-      app: (req.body?.sourceApp as string) || 'hukum2',
+      app: cleanApp,
       eventType: 'auth_register',
       path: req.headers.referer || '/api/auth/register',
-      meta: { displayName: cleanName },
+      meta: { displayName: cleanName, outreachConsent: explicitOptIn },
       userId,
       referrer: (req.headers.referer as string) || null
     });

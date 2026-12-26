@@ -22,6 +22,21 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS last_played_level INT DEFAULT 1;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS password_hash TEXT;
 
+-- Launch outreach consent & unsubscribe tracking (existing users default to NOT consented)
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS outreach_consent BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS outreach_consented_at TIMESTAMPTZ;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS outreach_consent_source TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS outreach_unsubscribed_at TIMESTAMPTZ;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS outreach_token_nonce VARCHAR(64);
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS outreach_unsubscribe_token_hash VARCHAR(64);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_outreach_unsub_hash
+  ON public.profiles(outreach_unsubscribe_token_hash)
+  WHERE outreach_unsubscribe_token_hash IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_profiles_outreach_consent
+  ON public.profiles(outreach_consent, outreach_unsubscribed_at);
+
 -- Per-level user progress
 CREATE TABLE IF NOT EXISTS public.level_progress (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
